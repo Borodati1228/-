@@ -1,6 +1,7 @@
 'use strict';
 // «Новогодний крик» (игра «Кто громче?») — сервер игры.
-// Телефоны открывают «/», большой экран — «/screen?key=…», пульт ведущего — «/host?key=…».
+// Шесть игр вечера: крик, снежная буря, бой снежками, реакция, держи ноту, общая ёлка.
+// Телефоны открывают «/», экран для ТВ — «/tv», пульт ведущего — «/pult».
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -77,15 +78,33 @@ function handleLogo(req, res, u) {
 }
 
 // ---------- состояние игры ----------
+// шесть игр вечера; ведущий выбирает игру перед раундом
+const GAMES = {
+  shout: { name: 'Новогодний крик', team: false },
+  storm: { name: 'Снежная буря', team: true },
+  snow: { name: 'Бой снежками', team: true },
+  react: { name: 'Реакция', team: false },
+  note: { name: 'Держи ноту', team: false },
+  tree: { name: 'Общая ёлка', team: false },
+};
+const NOTES = [0, 2, 4, 5, 7, 9];                    // До Ре Ми Фа Соль Ля
+const ORN = new Set(['red', 'gold', 'blue', 'star', 'bell', 'candy', 'flake', 'heart']);
+const REACT_TRIES = 3, REACT_MISS = 1000;
 const SENS = new Set(['low', 'normal', 'high']);
 const S = {
   phase: 'lobby',            // lobby | countdown | race | results
+  game: 'shout',
   round: 0,
-  view: 'eq',                // eq — эквалайзер, grid — сетка с именами
+  view: 'eq',                // eq — полосы, grid — сетка с именами
   settings: { target: 8, limit: 60, winners: 3, sens: 'normal', mode: 'hall', sound: 'tv' },
   logo: null, logoVer: 0,
   hall: { mean: 0, thr: 0, peak: 0 },
-  record: null,               // самый громкий крик вечера: { name, v, round }
+  record: null,              // самый громкий крик вечера: { name, v, round }
+  note: 9,
+  team: [0, 0],              // прогресс команд в текущем раунде
+  front: 50,                 // линия фронта в «Бое снежками», 0..100 (100 — победа красных)
+  react: { k: 0, goAt: 0, open: false },
+  tree: [], treeSlot: 0, treeId: 0,
   raceStart: 0,
   finishers: 0,
   results: null,
@@ -102,6 +121,11 @@ function onlineCount() {
   let n = 0;
   for (const p of players.values()) if (p.ws) n++;
   return n;
+}
+function teamCounts() {
+  const c = [0, 0];
+  for (const p of players.values()) if (p.ws) c[p.team]++;
+  return c;
 }
 // «Анна», «Анна (2)», «Анна (3)» — чтобы на пьедестале не было одинаковых имён
 function uniqueName(name, self) {
@@ -120,27 +144,28 @@ function prizeCode() {
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (used.has(c));
   return c;
 }
-function cleanName(s, idx) {
-  const n = String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, '')
-    .replace(/\s+/g, ' ').trim().slice(0, 20);
-  return n || 'Игрок ' + idx;
+function clean(s, max) {
+  return String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, max);
 }
+function cleanName(s, idx) { return clean(s, 20) || 'Игрок ' + idx; }
 function send(ws, obj) {
   if (ws && ws.readyState === 1) ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
 }
 function toStaff(obj) {
-  const m = JSON.stringify(obj);
+  const m = typeof obj === 'string' ? obj : JSON.stringify(obj);
   for (const ws of staff) send(ws, m);
 }
 function toPlayers(obj) {
-  const m = JSON.stringify(obj);
+  const m = typeof obj === 'string' ? obj : JSON.stringify(obj);
   for (const p of players.values()) send(p.ws, m);
 }
 function stateMsg() {
-  const m = { t: 'state', phase: S.phase, round: S.round, view: S.view, settings: S.settings };
+  const m = { t: 'state', phase: S.phase, game: S.game, round: S.round, view: S.view, settings: S.settings, note: S.note };
   if (S.pending) m.pending = S.pending;
   if (S.phase === 'countdown') m.cd = Math.max(0, S.goAt - Date.now());
   if (S.phase === 'race') m.el = Date.now() - S.raceStart;
+  if (S.game === 'react' && S.phase === 'race') m.rk = S.react.k;
   return m;
 }
 function broadcastState() {
@@ -151,12 +176,27 @@ function broadcastState() {
 function clearTimers() { S.timers.forEach(clearTimeout); S.timers = []; }
 function later(fn, ms) { S.timers.push(setTimeout(fn, ms)); }
 
-// порядок мест: сначала финишировавшие по времени, потом по набранной громкости
-function ranked() {
-  return [...players.values()].sort((a, b) =>
+// ---------- места ----------
+function reactTotal(p) {
+  let s = 0;
+  for (let k = 0; k < REACT_TRIES; k++) { const v = p.rt[k]; s += v > 0 ? v : REACT_MISS; }
+  return s;
+}
+function ranked(list) {
+  list = list || [...players.values()];
+  if (S.game === 'react') return list.sort((a, b) => (reactTotal(a) - reactTotal(b)) || (a.idx - b.idx));
+  return list.sort((a, b) =>
     (a.fin && b.fin) ? a.fin - b.fin : (a.fin ? -1 : b.fin ? 1 : (b.score - a.score) || (a.idx - b.idx)));
 }
+// предел скорости набора очков: столько, сколько возможно при игре «на максимум» с начала гонки
+function rateCap(el) {
+  const t = S.settings.target;
+  if (S.game === 'snow') return (el + 600) / 180;                       // не больше ~5,5 броска в секунду
+  if (S.game === 'storm') return Math.min(150, (100 / (t * 1.5)) * (el + 400) / 1000 * 1.08);
+  return Math.min(100, (100 / t) * (el + 400) / 1000 * 1.08);
+}
 
+// ---------- раунд ----------
 function startRound() {
   if (S.phase === 'countdown' || S.phase === 'race') return;
   clearTimers();
@@ -165,8 +205,21 @@ function startRound() {
   S.results = null;
   S.finishers = 0;
   S.ending = false;
-  for (const p of players.values()) { p.score = 0; p.fin = 0; p.lv = 0; p.lvAt = 0; p.pk = 0; }
+  S.team = [0, 0];
+  S.front = 50;
+  S.thrown = [0, 0];
+  S.pc = [0, 0];
+  S.winTeam = -1; S.atWin = null;
+  S.note = NOTES[Math.floor(Math.random() * NOTES.length)];
+  for (const p of players.values()) { p.score = 0; p.fin = 0; p.lv = 0; p.lvAt = 0; p.pk = 0; p.rt = []; }
   S.hall = { mean: 0, thr: 0, peak: 0 };
+  if (S.game === 'tree') {                   // ёлка: без отсчёта и без лимита времени
+    S.phase = 'race';
+    S.raceStart = Date.now();
+    broadcastState();
+    console.log(`Раунд ${S.round}: ёлка открыта`);
+    return;
+  }
   S.phase = 'countdown';
   S.goAt = Date.now() + 3000;
   broadcastState();
@@ -174,38 +227,101 @@ function startRound() {
     S.phase = 'race';
     S.raceStart = Date.now();
     broadcastState();
-    later(endRound, S.settings.limit * 1000);
+    if (S.game === 'react') reactAttempt(1);
+    else later(endRound, S.settings.limit * 1000);
   }, 3000);
-  console.log(`Раунд ${S.round}: старт, игроков ${players.size}`);
+  console.log(`Раунд ${S.round}: ${GAMES[S.game].name}, игроков ${players.size}`);
+}
+
+// «Реакция»: три попытки, сигнал в случайный момент
+function reactAttempt(k) {
+  S.react = { k, goAt: 0, open: true };
+  const m = { t: 'rk', k, n: REACT_TRIES };
+  toStaff(m); toPlayers(m);
+  later(() => {
+    S.react.goAt = Date.now();
+    const g = { t: 'go', k };
+    toPlayers(g); toStaff(g);
+    later(() => reactClose(k), 2400);
+  }, 2500 + Math.random() * 3500);
+}
+function reactClose(k) {
+  S.react.open = false;
+  const ok = [], list = [...players.values()];
+  let fs = 0, miss = 0;
+  for (const p of list) {
+    const v = p.rt[k - 1];
+    if (v > 0) ok.push(p); else if (v === -1) fs++; else miss++;
+  }
+  ok.sort((a, b) => a.rt[k - 1] - b.rt[k - 1]);
+  toStaff({ t: 'rres', k, n: REACT_TRIES, top: ok.slice(0, 10).map((p) => [p.idx, p.name, p.rt[k - 1]]), fs, miss, ok: ok.length });
+  ok.forEach((p, i) => send(p.ws, { t: 'rme', k, ms: p.rt[k - 1], place: i + 1, of: ok.length }));
+  for (const p of list) if (!(p.rt[k - 1] > 0)) send(p.ws, { t: 'rme', k, ms: p.rt[k - 1] === -1 ? -1 : 0 });
+  if (k < REACT_TRIES) later(() => reactAttempt(k + 1), 4000);
+  else later(endRound, 3500);
 }
 
 function endRound() {
   if (S.phase !== 'race' && S.phase !== 'countdown') return;
   clearTimers();
-  const list = ranked();
   S.phase = 'results';
-  S.results = {
-    round: S.round,
-    n: list.length,
-    top: list.slice(0, 10).map((p) => [p.idx, p.name, Math.round(p.score * 10), p.fin, p.code]),
-  };
-  // самый громкий крик раунда и вечера
-  let loud = null;
-  for (const p of list) if (p.pk > 0 && (!loud || p.pk > loud.pk)) loud = p;
-  if (loud) {
-    S.results.loud = [loud.name, Math.round(loud.pk * 100)];
-    if (!S.record || loud.pk * 100 > S.record.v) { S.record = { name: loud.name, v: Math.round(loud.pk * 100), round: S.round }; S.results.newRecord = true; }
+  const all = [...players.values()];
+  if (S.game === 'tree') {
+    S.results = { round: S.round, game: 'tree', count: S.tree.length };
+    broadcastState();
+    toStaff({ t: 'results', ...S.results });
+    toPlayers({ t: 'res', game: 'tree', count: S.tree.length });
+    console.log(`Раунд ${S.round}: ёлка закрыта, игрушек ${S.tree.length}`);
+    return;
   }
-  if (S.record) S.results.record = S.record;
+  let list, winTeam = -1;
+  if (GAMES[S.game].team) {
+    tickTeams();
+    if (S.winTeam === 0 || S.winTeam === 1) winTeam = S.winTeam;          // кто первым дошёл до цели
+    else if (S.game === 'snow') winTeam = S.front > 50 ? 0 : S.front < 50 ? 1 : (S.pc[0] >= S.pc[1] ? 0 : 1);
+    else winTeam = S.team[0] >= S.team[1] ? 0 : 1;
+    list = ranked(all.filter((p) => p.team === winTeam));   // призёры — лучшие в команде-победителе
+  } else list = ranked(all);
+  const val = (p) => S.game === 'react' ? Math.round(reactTotal(p) / REACT_TRIES) : Math.round(p.score * 10);
+  S.results = {
+    round: S.round, game: S.game,
+    n: all.length,
+    top: list.slice(0, 10).map((p) => [p.idx, p.name, val(p), p.fin, p.code]),
+  };
+  if (winTeam >= 0) {
+    const a = S.atWin || { team: S.team, pc: S.pc, thrown: S.thrown };   // счёт на момент победы
+    S.results.team = { win: winTeam, s: S.game === 'snow' ? [Math.round(a.pc[0] * 10) / 10, Math.round(a.pc[1] * 10) / 10] : a.team.map(Math.floor),
+      thrown: a.thrown, n: teamCounts() };
+  }
+  if (S.game === 'react') {
+    let best = null;
+    for (const p of all) for (const v of p.rt) if (v > 0 && (!best || v < best[1])) best = [p.name, v];
+    if (best) S.results.best = best;
+  }
+  if (S.game === 'shout') {
+    // самый громкий крик раунда и вечера
+    let loud = null;
+    for (const p of all) if (p.pk > 0 && (!loud || p.pk > loud.pk)) loud = p;
+    if (loud) {
+      S.results.loud = [loud.name, Math.round(loud.pk * 100)];
+      if (!S.record || loud.pk * 100 > S.record.v) { S.record = { name: loud.name, v: Math.round(loud.pk * 100), round: S.round }; S.results.newRecord = true; }
+    }
+    if (S.record) S.results.record = S.record;
+  }
   broadcastState();
   toStaff({ t: 'results', ...S.results });
-  list.forEach((p, i) => send(p.ws, resMsg(p, i + 1, list.length)));
-  console.log(`Раунд ${S.round}: итог — ${S.results.top.slice(0, 3).map((r) => r[1]).join(', ')}`);
+  if (winTeam >= 0) {
+    const rankIn = new Map(list.map((p, i) => [p, i + 1]));
+    for (const p of all) send(p.ws, resMsg(p, rankIn.get(p) || 0, list.length, winTeam));
+  } else list.forEach((p, i) => send(p.ws, resMsg(p, i + 1, list.length, -1)));
+  console.log(`Раунд ${S.round}: итог — ${winTeam >= 0 ? ['Красные', 'Зелёные'][winTeam] + '; ' : ''}${S.results.top.slice(0, 3).map((r) => r[1]).join(', ')}`);
 }
 
-function resMsg(p, rank, n) {
-  const m = { t: 'res', rank, n, fin: p.fin, v: Math.round(p.score) };
-  if (rank <= 3) m.code = p.code;         // код приза — только призёрам
+function resMsg(p, rank, n, winTeam) {
+  const m = { t: 'res', game: S.game, rank, n, fin: p.fin, v: Math.round(p.score) };
+  if (S.game === 'react') m.v = Math.round(reactTotal(p) / REACT_TRIES);
+  if (winTeam >= 0) { m.win = winTeam; m.team = p.team; }
+  if (rank >= 1 && rank <= 3) m.code = p.code;       // код приза — только призёрам
   return m;
 }
 
@@ -220,24 +336,35 @@ function toLobby() {
 function removePlayer(p, why) {
   players.delete(p.id);
   byIdx.delete(p.idx);
+  removeOrn(p.idx);
   if (p.ws) { send(p.ws, { t: why }); p.ws.close(4001, why); p.ws = null; }
   rosterDirty = true;
 }
 
+// ---------- общая ёлка ----------
+function treeList() { return S.tree.map((o) => [o.id, o.idx, o.name, o.kind, o.text, o.slot]); }
+function removeOrn(idx, id) {
+  const i = S.tree.findIndex((o) => (id ? o.id === id : o.idx === idx));
+  if (i < 0) return null;
+  const o = S.tree.splice(i, 1)[0];
+  toStaff({ t: 'unorn', id: o.id });
+  return o;
+}
+
 // ---------- сообщения ----------
 function onPlayerMsg(p, m) {
-  if (m.t === 's' && S.phase === 'race' && m.r === S.round) {
-    const lv = Number(m.lv), pk = Number(m.pk);
-    if (lv >= 0 && lv <= 1) { p.lv = lv; p.lvAt = Date.now(); }
-    if (pk > p.pk && pk <= 1.6) p.pk = pk;
-  }
-  if (m.t === 's' && S.phase === 'race' && m.r === S.round && !p.fin) {
+  const racing = S.phase === 'race' && m.r === S.round;
+  if (m.t === 's' && racing) {
+    if (S.game === 'shout' || S.game === 'storm') {
+      const lv = Number(m.lv), pk = Number(m.pk);
+      if (lv >= 0 && lv <= 1) { p.lv = lv; p.lvAt = Date.now(); }
+      if (S.game === 'shout' && pk > p.pk && pk <= 1.6) p.pk = pk;
+    }
+    if (p.fin || S.game === 'react' || S.game === 'tree') return;
     const el = Date.now() - S.raceStart;
-    // нельзя набрать больше, чем даёт непрерывный крик на максимуме с начала гонки
-    const cap = (100 / S.settings.target) * (el + 400) / 1000 * 1.08;
-    const v = Math.min(100, cap, Math.max(p.score, Number(m.v) || 0));
+    const v = Math.min(rateCap(el), Math.max(p.score, Number(m.v) || 0));
     if (v > p.score) p.score = v;
-    if (p.score >= 100) {
+    if ((S.game === 'shout' || S.game === 'note') && p.score >= 100) {
       p.fin = Math.max(1, el);
       S.finishers++;
       if (S.finishers >= Math.min(S.settings.winners, players.size) && !S.ending) {
@@ -246,6 +373,40 @@ function onPlayerMsg(p, m) {
         later(endRound, 1500);   // даём экрану показать финиш
       }
     }
+    return;
+  }
+  if (m.t === 'rt' && S.game === 'react' && S.phase === 'race' && m.r === S.round) {
+    const k = m.k | 0;
+    if (k !== S.react.k || !S.react.open || p.rt[k - 1] !== undefined) return;
+    let ms = Number(m.ms);
+    // нажал до сигнала или быстрее человеческой реакции — фальстарт
+    if (!S.react.goAt || !(ms >= 100) || ms > 3000) ms = -1;
+    p.rt[k - 1] = Math.round(ms);
+    return;
+  }
+  if (m.t === 'team') {
+    if (S.phase === 'race' || S.phase === 'countdown') return;
+    p.team = m.v === 1 ? 1 : 0;
+    rosterDirty = true;
+    send(p.ws, { t: 'welcome', id: p.id, idx: p.idx, name: p.name, team: p.team });
+    return;
+  }
+  if (m.t === 'orn') {
+    if (S.game !== 'tree' || S.phase !== 'race') return;
+    const now = Date.now();
+    if (now - (p.ornAt || 0) < 2000) return;
+    p.ornAt = now;
+    const kind = ORN.has(m.kind) ? m.kind : 'red';
+    const text = clean(m.text, 60);
+    let o = S.tree.find((x) => x.idx === p.idx);
+    if (o) { o.kind = kind; o.text = text; o.name = p.name; o.at = now; }
+    else {
+      if (S.tree.length >= 600) return;
+      o = { id: ++S.treeId, idx: p.idx, name: p.name, kind, text, slot: S.treeSlot++, at: now };
+      S.tree.push(o);
+    }
+    toStaff({ t: 'orn', o: [o.id, o.idx, o.name, o.kind, o.text, o.slot] });
+    send(p.ws, { t: 'ornOk', kind, text });
   }
 }
 
@@ -258,6 +419,11 @@ function onStaffMsg(ws, m) {
     case 'next':
       if (S.phase === 'lobby' || S.phase === 'results') startRound();
       else if (S.phase === 'race') endRound();
+      break;
+    case 'game':
+      if (S.phase === 'race' || S.phase === 'countdown' || !GAMES[m.g]) break;
+      S.game = m.g;
+      if (S.phase === 'results') toLobby(); else broadcastState();
       break;
     case 'view':
       S.view = m.v === 'grid' ? 'grid' : 'eq';
@@ -275,7 +441,7 @@ function onStaffMsg(ws, m) {
         mode: s.mode === 'normal' || s.mode === 'hall' ? s.mode : base.mode,
         sound: ['tv', 'host', 'off'].includes(s.sound) ? s.sound : base.sound,
       };
-      // во время раунда настройки ждут следующего раунда
+      // во время раунда настройки ждут следующего раунда (кроме звука)
       if (S.phase === 'race' || S.phase === 'countdown') { S.pending = next; S.settings = { ...S.settings, sound: next.sound }; }
       else { S.settings = next; S.pending = null; }
       broadcastState();
@@ -289,12 +455,24 @@ function onStaffMsg(ws, m) {
       if (p) { banned.add(p.id); removePlayer(p, 'kicked'); console.log('Удалён игрок:', p.name); }
       break;
     }
+    case 'unorn': {                               // убрать игрушку с ёлки (неприличное пожелание)
+      const o = removeOrn(0, +m.id);
+      if (o) { const p = byIdx.get(o.idx); if (p) send(p.ws, { t: 'ornDel' }); }
+      break;
+    }
+    case 'cleartree':
+      S.tree = []; S.treeSlot = 0;
+      toStaff({ t: 'tree', list: [] });
+      toPlayers({ t: 'ornDel' });
+      break;
     case 'clear':
       if (S.phase === 'race' || S.phase === 'countdown') break;
       for (const p of [...players.values()]) removePlayer(p, 'cleared');
       banned.clear();
       nextIdx = 1;
       S.record = null;
+      S.tree = []; S.treeSlot = 0;
+      toStaff({ t: 'tree', list: [] });
       toLobby();
       console.log('Все игроки удалены');
       break;
@@ -315,10 +493,10 @@ wss.on('connection', (ws) => {
     const now = Date.now();
     if (now - sec > 1000) { sec = now; n = 0; }
     if (++n > 40) return;                       // защита от флуда
-    if (role === 'player' && buf.length < 32) {
+    if (role === 'player' && buf.length < 40) {
       const str = buf.toString();
       if (str === 'h') return;                                   // пульс, чтобы хостинг не усыплял сервер
-      if (str.charCodeAt(0) === 115 && str.charCodeAt(1) === 124) {   // "s|раунд|счёт"
+      if (str.charCodeAt(0) === 115 && str.charCodeAt(1) === 124) {   // "s|раунд|счёт|громкость|пик"
         const a = str.split('|');
         if (players.get(me.id) === me) onPlayerMsg(me, { t: 's', r: +a[1], v: +a[2], lv: +a[3], pk: +a[4] });
         return;
@@ -341,6 +519,7 @@ wss.on('connection', (ws) => {
         send(ws, { t: 'welcome', role, joinUrl: PUBLIC_URL, logoVer: S.logo ? S.logoVer : 0, record: S.record });
         send(ws, stateMsg());
         send(ws, rosterMsg());
+        send(ws, { t: 'tree', list: treeList() });
         if (S.results) send(ws, { t: 'results', ...S.results });
         return;
       }
@@ -354,20 +533,29 @@ wss.on('connection', (ws) => {
         if (me.ws && me.ws !== ws) { send(me.ws, { t: 'dup' }); me.ws.close(4002, 'dup'); }
         me.ws = ws;
         if (m.name) me.name = uniqueName(cleanName(m.name, me.idx), me);
+        if ((m.team === 0 || m.team === 1) && S.phase !== 'race' && S.phase !== 'countdown') me.team = m.team;
       } else {
         const idx = nextIdx++;
-        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, code: prizeCode() };
+        const c = teamCounts();
+        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, rt: [], code: prizeCode(),
+          team: m.team === 0 || m.team === 1 ? m.team : (c[0] <= c[1] ? 0 : 1) };
         me.name = uniqueName(cleanName(m.name, idx), me);
         players.set(id, me);
         byIdx.set(idx, me);
       }
       rosterDirty = true;
-      send(ws, { t: 'welcome', id: me.id, idx: me.idx, name: me.name });
+      send(ws, { t: 'welcome', id: me.id, idx: me.idx, name: me.name, team: me.team });
       send(ws, stateMsg());
-      if (S.phase === 'results') {
-        const list = ranked();
-        const i = list.indexOf(me);
-        send(ws, resMsg(me, i + 1, list.length));
+      const o = S.tree.find((x) => x.idx === me.idx);
+      if (o) send(ws, { t: 'ornOk', kind: o.kind, text: o.text });
+      if (S.phase === 'results' && S.results && S.results.game !== 'tree') {
+        if (S.results.team) {
+          const list = ranked([...players.values()].filter((p) => p.team === S.results.team.win));
+          send(ws, resMsg(me, list.indexOf(me) + 1, list.length, S.results.team.win));
+        } else {
+          const list = ranked();
+          send(ws, resMsg(me, list.indexOf(me) + 1, list.length, -1));
+        }
       }
       return;
     }
@@ -392,28 +580,42 @@ setInterval(() => {
   }
 }, 20000);
 
-// список игроков для экрана: [idx, имя, онлайн 0/1]
+// список игроков для экрана: [idx, имя, онлайн 0/1, команда 0/1]
 function rosterMsg() {
   const p = [];
-  for (const q of players.values()) p.push(q.idx, q.name, q.ws ? 1 : 0);
+  for (const q of players.values()) p.push(q.idx, q.name, q.ws ? 1 : 0, q.team);
   let tv = 0, tvSnd = 0;
   for (const ws of staff) if (ws.role === 'screen') { tv++; if (ws.audOk) tvSnd++; }
-  return { t: 'roster', p, online: onlineCount(), total: players.size, tv, tvSnd };
+  return { t: 'roster', p, online: onlineCount(), total: players.size, tv, tvSnd, teams: teamCounts() };
 }
 setInterval(() => {
   if (rosterDirty) { rosterDirty = false; toStaff(rosterMsg()); }
 }, 400);
 
+// командные игры: прогресс команды = сумма очков игроков / число игроков команды (честно при неравных командах)
+function tickTeams() {
+  const sum = [0, 0], cnt = [0, 0];
+  for (const p of players.values()) if (p.ws || p.score > 0) { sum[p.team] += p.score; cnt[p.team]++; }
+  if (S.game === 'storm') {
+    S.team = [0, 1].map((t) => Math.min(100, sum[t] / Math.max(1, cnt[t])));
+  } else if (S.game === 'snow') {
+    S.pc = [0, 1].map((t) => sum[t] / Math.max(1, cnt[t]));       // бросков на одного игрока
+    const lead = S.settings.target * 1.5;                          // столько бросков на человека нужно обогнать
+    S.front = Math.max(0, Math.min(100, 50 + (S.pc[0] - S.pc[1]) / lead * 50));
+    S.thrown = sum.map(Math.round);
+  }
+}
+
 // 10 раз в секунду — счёт на экран, раз в секунду — место каждому игроку
 let tick = 0;
 setInterval(() => {
   tick++;
-  if (S.phase !== 'race') return;
+  if (S.phase !== 'race' || S.game === 'react' || S.game === 'tree') return;
   const now = Date.now(), el = now - S.raceStart;
-  const p = [], lvs = [];
+  const p = [], lvs = [], tl = [0, 0], tn = [0, 0];
   for (const q of players.values()) {
     p.push(q.idx, Math.round(q.score * 10), q.fin);
-    if (q.ws && now - q.lvAt < 900) lvs.push(q.lv);
+    if (q.ws && now - q.lvAt < 900) { lvs.push(q.lv); tl[q.team] += q.lv; tn[q.team]++; }
   }
   if (lvs.length) {
     lvs.sort((a, b) => a - b);
@@ -423,15 +625,26 @@ setInterval(() => {
     S.hall.thr = S.hall.thr ? S.hall.thr * 0.7 + low * 0.3 : low;
     S.hall.peak = Math.max(S.hall.peak, S.hall.mean);
   } else S.hall.mean = 0;
-  S.hall.n = lvs.length;
-  toStaff({ t: 'sc', el, p, fin: S.finishers, hall: Math.round(S.hall.mean * 100), hallPeak: Math.round(S.hall.peak * 100) });
-  // порог «громче зала»: считается только то, что громче большинства. Меньше 5 игроков — обычный режим
-  if (tick % 5 === 0) {
-    const thr = S.settings.mode === 'hall' && lvs.length >= 5 ? Math.min(0.75, S.hall.thr) : 0;
-    const msg = 'n|' + thr.toFixed(2);
-    for (const q of players.values()) if (q.ws) send(q.ws, msg);
+  const sc = { t: 'sc', el, p, fin: S.finishers, hall: Math.round(S.hall.mean * 100), hallPeak: Math.round(S.hall.peak * 100) };
+  if (GAMES[S.game].team) {
+    tickTeams();
+    sc.team = S.team.map((v) => Math.round(v * 10) / 10);
+    sc.tlv = [0, 1].map((t) => Math.round(tl[t] / Math.max(1, tn[t]) * 100));   // как сильно трясёт каждая команда
+    if (S.game === 'snow') { sc.front = Math.round(S.front * 10) / 10; sc.thrown = S.thrown; }
+    if (tick % 5 === 0) toPlayers('{"t":"tm","s":[' + (S.game === 'snow' ? [S.front, 100 - S.front] : S.team).map((v) => Math.round(v)).join(',') + ']}');
+    if (!S.ending) {
+      const w = S.game === 'storm' ? (S.team[0] >= 100 ? (S.team[1] > S.team[0] ? 1 : 0) : S.team[1] >= 100 ? 1 : -1)
+        : (S.front >= 100 ? 0 : S.front <= 0 ? 1 : -1);
+      if (w >= 0) { S.winTeam = w; S.atWin = { team: S.team.slice(), pc: S.pc.slice(), thrown: S.thrown.slice() }; S.ending = true; clearTimers(); later(endRound, 1500); }
+    }
   }
-  if (tick % 10 === 0) {
+  toStaff(sc);
+  // порог «громче зала»: считается только то, что громче большинства. Меньше 5 игроков — обычный режим
+  if (S.game === 'shout' && tick % 5 === 0) {
+    const thr = S.settings.mode === 'hall' && lvs.length >= 5 ? Math.min(0.75, S.hall.thr) : 0;
+    toPlayers('n|' + thr.toFixed(2));
+  }
+  if ((S.game === 'shout' || S.game === 'note') && tick % 10 === 0) {
     const list = ranked();
     const n = list.length;
     list.forEach((q, i) => { if (q.ws) send(q.ws, `{"t":"me","rank":${i + 1},"n":${n}}`); });

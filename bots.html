@@ -54,21 +54,29 @@ function start() {
 }
 function makeBot(i) {
   const b = { ws: new WebSocket(url), on: false, power: 0.35 + 0.65 * Math.pow(Math.random(), 0.7),
-    round: -1, racing: false, target: 8, score: 0, sent: 0, burst: 0, fin: false };
+    round: -1, racing: false, target: 8, score: 0, sent: 0, burst: 0, fin: false, game: 'shout', team: i % 2, k: 0, tapped: false };
   b.ws.onopen = () => {
     b.on = true;
     b.ws.send(JSON.stringify({ t: 'hello', role: 'bot', key, id: 'bot-' + tag + '-' + i,
-      name: 'Бот ' + NAMES[i % NAMES.length] + ' ' + (i + 1) }));
+      name: 'Бот ' + NAMES[i % NAMES.length] + ' ' + (i + 1), team: b.team }));
   };
   b.ws.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'denied') { document.getElementById('st').textContent = 'Неверный ключ'; stop(); return; }
+    const tap = (ms) => { if (b.tapped || b.ws.readyState !== 1) return; b.tapped = true; b.ws.send(JSON.stringify({ t: 'rt', r: b.round, k: b.k, ms })); };
+    if (m.t === 'rk') { b.k = m.k; b.tapped = false; if (Math.random() < 0.08) setTimeout(() => tap(-1), 800 + Math.random() * 1500); return; }
+    if (m.t === 'go' && m.k === b.k) { const ms = Math.round(180 + Math.random() * 350 / b.power); setTimeout(() => tap(ms), ms); return; }
     if (m.t !== 'state') return;
     phase = m.phase;
     b.target = m.settings.target;
+    b.game = m.game;
     if (m.phase === 'race') {
-      if (b.round !== m.round) { b.round = m.round; b.score = 0; b.fin = false; b.pk = 0; }
-      b.racing = true;
+      if (b.round !== m.round) {
+        b.round = m.round; b.score = 0; b.fin = false; b.pk = 0;
+        if (m.game === 'tree' && Math.random() < 0.85) setTimeout(() => b.ws.readyState === 1 && b.ws.send(JSON.stringify({ t: 'orn',
+          kind: ['red', 'gold', 'blue', 'star', 'bell', 'candy', 'flake', 'heart'][i % 8], text: ['Счастья!', 'Здоровья и добра', 'Премию всем!', 'Ура, 2027!', ''][i % 5] })), 500 + Math.random() * 15000);
+      }
+      b.racing = m.game !== 'react' && m.game !== 'tree';
     } else b.racing = false;
   };
   b.ws.onclose = () => { b.on = false; };
@@ -84,9 +92,11 @@ function step() {
     if (!b.racing || b.fin) continue;
     if (Math.random() < 0.08) b.burst = 1 - b.burst;
     const lv = b.burst ? 0.1 * Math.random() : Math.min(1, b.power * (0.7 + 0.4 * Math.random()));
-    b.score = Math.min(100, b.score + Math.pow(lv, 1.6) * (100 / b.target) * 0.1);
+    if (b.game === 'snow') { if (!b.burst && Math.random() < b.power * 0.26) b.score++; }
+    else if (b.game === 'storm') b.score = Math.min(150, b.score + Math.pow(lv, 1.2) * (100 / (b.target * 1.5)) * 0.1);
+    else b.score = Math.min(100, b.score + Math.pow(lv, 1.6) * (100 / b.target) * 0.1);
     b.pk = Math.max(b.pk || 0, lv * 1.15);
-    if (send && b.ws.readyState === 1) { b.ws.send('s|' + b.round + '|' + b.score.toFixed(2) + '|' + lv.toFixed(2) + '|' + b.pk.toFixed(2)); if (b.score >= 100) b.fin = true; }
+    if (send && b.ws.readyState === 1) { b.ws.send('s|' + b.round + '|' + b.score.toFixed(2) + '|' + lv.toFixed(2) + '|' + b.pk.toFixed(2)); if (b.score >= 100 && (b.game === 'shout' || b.game === 'note')) b.fin = true; }
   }
   document.getElementById('cnt').textContent = on;
   document.getElementById('st').textContent = 'Сейчас в игре: ' + ({ lobby: 'лобби', countdown: 'отсчёт', race: 'гонка', results: 'итоги' }[phase] || phase);

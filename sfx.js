@@ -102,27 +102,49 @@ window.SFX = (() => {
     tone('sine', 98, t + 1.06, 0.01, 0.4, 1.2);
   }
 
+  // эталонная нота для «Держи ноту»: мягкий тон 2 секунды, сразу в двух октавах
+  function noteTone(t, pc) {
+    const f = 261.6256 * Math.pow(2, pc / 12);
+    for (const [mul, v] of [[1, 0.3], [0.5, 0.18], [2, 0.05]]) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle'; o.frequency.value = f * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.06);
+      g.gain.setValueAtTime(v, t + 1.7); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.3);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 2.4);
+    }
+  }
+  let chimeAt = 0;
+  function chime() {                         // новая игрушка на ёлке
+    if (!ac || performance.now() - chimeAt < 250) return;
+    chimeAt = performance.now();
+    play((t) => { const f = [2093, 2349, 2637, 3136][Math.floor(Math.random() * 4)]; tone('sine', f, t, 0.002, 0.18, 0.9); tone('sine', f * 2.76, t, 0.002, 0.05, 0.3); });
+  }
+
   function clearCd() { cdTimers.forEach(clearTimeout); cdTimers = []; }
   function play(fn, ...a) { if (enabled() && ready()) try { fn(ac.currentTime + 0.03, ...a); } catch (e) {} }
 
   // страница передаёт сюда все сообщения сервера; звуки — только при смене фаз, а не при подключении
+  let game = 'shout';
   function handle(m) {
     if (m.t === 'state') {
       winners = (m.settings && m.settings.winners) || winners;
+      game = m.game || 'shout';
       const prev = phase;
       phase = m.phase;
       if (prev === null || prev === m.phase) return;
       if (m.phase === 'countdown') {
         clearCd(); fin = 0;
+        if (game === 'note') play(noteTone, m.note);
         const cd = m.cd || 3000;
         for (let k = 3; k >= 1; k--) {
           const at = cd - k * 1000;
           if (at >= -150) cdTimers.push(setTimeout(() => play(beep, k === 1), Math.max(0, at)));
         }
       } else clearCd();
-      if (m.phase === 'race' && prev === 'countdown') play(gong);
+      if (m.phase === 'race' && prev === 'countdown') { if (game === 'note') play(noteTone, m.note); else play(gong); }
+      if (m.phase === 'race' && game === 'tree' && prev !== 'countdown') play(ding, 0);
       if (m.phase === 'results' && prev === 'race') play(fanfare);
-    } else if (m.t === 'sc' && phase === 'race') {
+    } else if (m.t === 'sc' && phase === 'race' && (game === 'shout' || game === 'note')) {
       if (m.fin > fin) { if (fin < winners) play(ding, fin); fin = m.fin; }
     }
   }
@@ -130,5 +152,5 @@ window.SFX = (() => {
   function test() { unlock(); setTimeout(() => { if (ready()) fanfare(ac.currentTime + 0.05); }, 120); }
 
   ensure();      // если браузер разрешает звук без щелчка — он сразу включится
-  return { unlock, ready, handle, setEnabled, test };
+  return { unlock, ready, handle, setEnabled, test, chime };
 })();

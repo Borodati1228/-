@@ -73,7 +73,7 @@ const newQ = [];
 function setRoster(m) {
   const seen = new Set(), now = performance.now(), flat = m.p;
   order = [];
-  for (let i = 0; i < flat.length; i += 3) {
+  for (let i = 0; i < flat.length; i += 4) {
     const idx = flat[i];
     let p = P.get(idx);
     if (!p) {
@@ -81,12 +81,12 @@ function setRoster(m) {
       P.set(idx, p);
       if (!firstRoster) newQ.push(p);
     }
-    p.name = flat[i + 1]; p.on = flat[i + 2];
+    p.name = flat[i + 1]; p.on = flat[i + 2]; p.team = flat[i + 3];
     seen.add(idx); order.push(p);
   }
   for (const k of [...P.keys()]) if (!seen.has(k)) P.delete(k);
   firstRoster = false;
-  online = m.online; total = m.total;
+  online = m.online; total = m.total; if (m.teams) teamsN = m.teams;
   rank();
 }
 function rank() {
@@ -113,9 +113,14 @@ function onMsg(m) {
       document.getElementById('keyBox').style.display = 'none';
       break;
     case 'state': {
-      const prev = st.phase;
+      const prev = st.phase, prevRound = st.round;
       st = m;
       if (prev !== m.phase) phaseAt = performance.now();
+      if ((m.phase === 'countdown' || m.phase === 'race') && (prev === 'lobby' || prev === 'results' || prevRound !== m.round)) {
+        teamV = [0, 0]; teamTarget = [0, 0]; tlv = [0, 0]; frontV = frontT = 50; lastThrown = null;
+        SHOTS.length = 0; SPLATS.length = 0; BLIZ[0].length = 0; BLIZ[1].length = 0;
+        RX = { k: m.rk || 0, n: 3, mode: 'ready', goAt: 0, res: null, at: 0 };
+      }
       if (m.phase === 'lobby' || m.phase === 'countdown') { if (prev !== m.phase) resetScores(); results = null; }
       if (m.phase === 'countdown') cdEnd = performance.now() + (m.cd || 0);
       if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
@@ -130,6 +135,10 @@ function onMsg(m) {
       }
       finCount = m.fin; elBase = m.el; elAt = performance.now();
       hall = (m.hall || 0) / 100; hallPeak = (m.hallPeak || 0) / 100;
+      if (m.team) teamTarget = m.team;
+      if (m.tlv) tlv = [m.tlv[0] / 100, m.tlv[1] / 100];
+      if (m.front != null) frontT = m.front;
+      if (m.thrown) spawnShots(m.thrown);
       rank(); updateLeaders();
       break;
     }
@@ -139,6 +148,16 @@ function onMsg(m) {
       if (m.record) record = m.record;
       break;
     case 'logo': loadLogo(m.v); break;
+    case 'rk': RX = { k: m.k, n: m.n, mode: 'ready', goAt: 0, res: null, at: performance.now() }; break;
+    case 'go': if (m.k === RX.k) { RX.mode = 'wait'; RX.goAt = performance.now() + TV_GO_DELAY; } break;
+    case 'rres': RX.mode = 'res'; RX.res = m; break;
+    case 'tree':
+      TREE_ITEMS.clear(); treeFeed = []; spot = null;
+      for (const a of m.list) addOrn(a, false);
+      treeFeed = [...TREE_ITEMS.values()].filter((o) => o.text).slice(-6).reverse();
+      break;
+    case 'orn': addOrn(m.o, true); SFX.chime(); break;
+    case 'unorn': TREE_ITEMS.delete(m.id); treeFeed = treeFeed.filter((o) => o.id !== m.id); if (spot && spot.id === m.id) spot = null; break;
     case 'sfxtest': if (st.settings.sound === 'tv') SFX.test(); break;
   }
 }
@@ -405,7 +424,8 @@ function drawLobby(now, dt) {
   bow(W / 2, qy - 24);
   ctx.font = f(44, 800);
   text(fit(shortUrl(joinUrl || ''), 900), W / 2, qy + qs + 84, ctx.font, C.gold, 'center');
-  text('Чья полоска первой дойдёт до финиша — тот победил', W / 2, qy + qs + 132, f(26, 500), C.mut, 'center');
+  const gi = GAME_INFO[st.game] || GAME_INFO.shout;
+  text('Следующая игра: «' + gi.name + '»', W / 2, qy + qs + 132, f(32, 800), C.fg, 'center');
   // справа: счётчик и шаги
   const rx = 1600;
   text('В игре', rx, 330, f(38, 600), C.mut, 'center');
@@ -415,13 +435,18 @@ function drawLobby(now, dt) {
   ctx.restore();
   text(online === 1 ? 'участник' : (online % 10 >= 2 && online % 10 <= 4 && (online % 100 < 12 || online % 100 > 14)) ? 'участника' : 'участников',
     rx, 548, f(32, 500), C.mut, 'center');
-  ['Наведите камеру на QR-код', 'Введите своё имя', 'Разрешите микрофон'].forEach((t, i) => {
+  ['Наведите камеру на QR-код', 'Введите имя и команду', 'Разрешите микрофон'].forEach((t, i) => {
     const y = 668 + i * 76;
     ctx.beginPath(); ctx.arc(1345, y - 10, 25, 0, Math.PI * 2); ctx.fillStyle = C.red; ctx.fill();
     text(String(i + 1), 1345, y + 1, f(28, 900), C.fg, 'center');
     text(t, 1385, y, f(29, 600), C.fg);
   });
-  if (record) {
+  if (st.game === 'storm' || st.game === 'snow') {
+    ctx.font = f(27, 800);
+    text('Красные ' + teamsN[0], 1590, 592, ctx.font, TEAM_COL[0], 'right');
+    text('·', 1600, 592, ctx.font, C.mut, 'center');
+    text('Зелёные ' + teamsN[1], 1610, 592, ctx.font, TEAM_COL[1], 'left');
+  } else if (record) {
     ctx.font = f(25, 700);
     text(fit('Рекорд вечера: ' + record.name + ' — ' + pts(record.v), 540), 1600, 592, ctx.font, C.gold, 'center');
   }
@@ -458,14 +483,19 @@ const R = { x0: 60, x1: 1400, y0: 222, y1: 1025 };
 let gradCache = { x: -1, g: null };
 function drawRace(now, dt) {
   const el = st.phase === 'race' ? elBase + (now - elAt) : 0;
-  text(st.phase === 'race' ? 'КРИЧИТЕ В ТЕЛЕФОН!' : 'ПРИГОТОВИЛИСЬ…', 60, 116, f(56, 900), C.gold);
+  const isNote = st.game === 'note';
+  text(st.phase === 'race' ? (isNote ? 'ПОЙТЕ И ТЯНИТЕ НОТУ!' : 'КРИЧИТЕ В ТЕЛЕФОН!') : 'ПРИГОТОВИЛИСЬ…', 60, 116, f(56, 900), C.gold);
+  if (isNote) {
+    rr(800, 52, 300, 90, 45); ctx.fillStyle = C.red; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+    text('♪ ' + (NOTE_RU[st.note] || 'ЛЯ'), 950, 116, f(54, 900), C.fg, 'center');
+  }
   text(st.phase === 'race' ? mmss(st.settings.limit * 1000 - el) : mmss(st.settings.limit * 1000), 1860, 120, f(64, 800), C.fg, 'right');
   text(`игроков ${order.length} · финишировали ${finCount} из ${Math.min(st.settings.winners, order.length || 1)}`, 60, 160, f(26, 500), C.mut);
   const k = Math.min(1, dt * 12);
   for (const p of order) p.d += (p.v - p.d) * k;
   if (st.view === 'grid') drawGrid(); else drawBars();
   drawLeaders(dt);
-  if (st.phase === 'race') drawHallMeter(dt);
+  if (st.phase === 'race' && st.game === 'shout') drawHallMeter(dt);
 }
 function drawBars() {
   const n = order.length || 1;
@@ -575,16 +605,19 @@ function drawCountdown(now) {
   ctx.globalAlpha = Math.min(1, (1 - t) * 3);
   text(String(n), 0, 140, f(420, 900), C.gold, 'center');
   ctx.restore(); ctx.globalAlpha = 1;
-  text('Поднесите телефоны ко рту!', W / 2, 250, f(56, 800), C.fg, 'center');
+  const gi = GAME_INFO[st.game] || GAME_INFO.shout;
+  text(st.game === 'note' ? 'Нота «' + (NOTE_RU[st.note] || 'ЛЯ') + '» — послушайте!' : gi.cd, W / 2, 250, f(56, 800), C.fg, 'center');
+  text(gi.name.toUpperCase(), W / 2, 160, f(40, 900), C.gold, 'center');
 }
 function drawGo(now) {
   const t = (now - phaseAt) / 1300;
-  if (t >= 1) return;
+  if (t >= 1 || !(GAME_INFO[st.game] || GAME_INFO.shout).go) return;
   ctx.fillStyle = `rgba(5,22,14,${0.7 * (1 - t)})`; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(W / 2, H / 2); const s = 0.7 + 0.5 * ease(t * 2); ctx.scale(s, s);
   ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
-  ctx.font = f(240, 900); ctx.textAlign = 'center'; ctx.lineWidth = 14; ctx.strokeStyle = C.red; ctx.strokeText('КРИЧИТЕ!', 0, 80);
-  ctx.fillStyle = C.gold; ctx.fillText('КРИЧИТЕ!', 0, 80);
+  const word = (GAME_INFO[st.game] || GAME_INFO.shout).go;
+  ctx.font = f(240, 900); ctx.textAlign = 'center'; ctx.lineWidth = 14; ctx.strokeStyle = C.red; ctx.strokeText(word, 0, 80);
+  ctx.fillStyle = C.gold; ctx.fillText(word, 0, 80);
   ctx.restore(); ctx.globalAlpha = 1;
 }
 
@@ -638,7 +671,7 @@ function drawWinner(now, t) {
   ctx.shadowColor = 'rgba(255,207,63,.65)'; ctx.shadowBlur = 50;
   text(r[1], 0, fs * 0.34, f(fs, 900), C.fg, 'center');
   ctx.restore();
-  text(r[3] ? 'дошёл до финиша за ' + sec(r[3]) : 'громче всех: ' + Math.floor(r[2] / 10) + '%', W / 2, 720, f(46, 600), C.mut, 'center');
+  text(winLine(r), W / 2, 720, f(46, 600), C.mut, 'center');
   ribbon(W / 2, 850, 700, 62, 'С НОВЫМ 2027 ГОДОМ!', 36);
   if (logoImg) drawLogo(W / 2, 960, 360, 100);
   ctx.globalAlpha = 1;
@@ -647,7 +680,8 @@ function drawPodium(now, t) {
   text('ИТОГИ РАУНДА ' + st.round, 60, 116, f(56, 900), C.gold);
   text(`участников: ${results.n}`, 60, 160, f(26, 500), C.mut);
   const top = results.top;
-  const val = (r) => r[3] ? sec(r[3]) : Math.floor(r[2] / 10) + '%';
+  const val = resVal;
+  if (results.team) text('ЛУЧШИЕ В КОМАНДЕ ' + (results.team.win ? 'ЗЕЛЁНЫХ' : 'КРАСНЫХ'), 60, 200, f(30, 800), TEAM_COL[results.team.win]);
   const base = 990, cols = [[1, 400, 290], [0, 770, 400], [2, 1140, 220]];
   const e = ease(t / 900);
   for (const [i, cx, hgt] of cols) {
@@ -660,6 +694,11 @@ function drawPodium(now, t) {
     text(fit(r[1], 380), cx, base - hh - 70, ctx.font, C.fg, 'center');
     text(val(r), cx, base - hh - 24, f(32, 700), MEDAL[i], 'center');
     ctx.globalAlpha = 1;
+  }
+  if (results.best) {
+    rr(760, 66, 1100, 96, 20); ctx.fillStyle = C.panel; ctx.fill();
+    ctx.font = f(32, 800);
+    text(fit('⚡ Самая быстрая реакция: ' + results.best[0] + ' — ' + (results.best[1] / 1000).toFixed(3).replace('.', ',') + ' с', 1050), 786, 126, ctx.font, C.gold);
   }
   if (results.loud) {
     const bx = 760, bw = 1100, nr = results.newRecord;
@@ -681,14 +720,388 @@ function drawPodium(now, t) {
     text(val(r), 1860, y, f(26, 600), C.mut, 'right');
   });
 }
+function resVal(r) {
+  const g = results.game;
+  if (g === 'react') return r[2] >= 1000 ? '—' : (r[2] / 1000).toFixed(3).replace('.', ',') + ' с';
+  if (g === 'storm') return pts(Math.round(r[2] / 10));
+  if (g === 'snow') return Math.round(r[2] / 10) + ' бр.';
+  return r[3] ? sec(r[3]) : Math.floor(r[2] / 10) + '%';
+}
+function winLine(r) {
+  const g = results.game;
+  if (g === 'react') return 'средняя реакция ' + resVal(r);
+  if (g === 'note') return r[3] ? 'спел ноту ровно за ' + sec(r[3]) : 'спел ровнее всех: ' + Math.floor(r[2] / 10) + '%';
+  return r[3] ? 'дошёл до финиша за ' + sec(r[3]) : 'громче всех: ' + Math.floor(r[2] / 10) + '%';
+}
+function drawTeamWinner(now, t) {
+  const tm = results.team, w = tm.win, a = ease(t / 700);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = rgba(TEAM_COL[w], 0.12); ctx.fillRect(0, 0, W, H);
+  text((results.game === 'snow' ? 'БОЙ СНЕЖКАМИ' : 'СНЕЖНАЯ БУРЯ') + ' · РАУНД ' + st.round, W / 2, 300, f(44, 800), C.gold, 'center');
+  const s = 0.6 + 0.4 * ease(t / 900);
+  ctx.save(); ctx.translate(W / 2, 520); ctx.scale(s, s);
+  ctx.shadowColor = rgba(TEAM_COL[w], 0.8); ctx.shadowBlur = 50;
+  let fs = 170; ctx.font = f(fs, 900);
+  while (fs > 80 && ctx.measureText('ПОБЕДИЛИ ' + TEAM_NAME[w] + '!').width > 1720) { fs -= 6; ctx.font = f(fs, 900); }
+  text('ПОБЕДИЛИ ' + TEAM_NAME[w] + '!', 0, fs * 0.35, f(fs, 900), TEAM_COL[w], 'center');
+  ctx.restore();
+  const sv = results.game === 'snow'
+    ? (v) => String(v).replace('.', ',') + ' бросков на игрока' : (v) => v + '%';
+  text('Красные: ' + sv(tm.s[0]) + '   ·   Зелёные: ' + sv(tm.s[1]), W / 2, 700, f(42, 700), C.fg, 'center');
+  const top = results.top.slice(0, 3).map((r) => r[1]);
+  if (top.length) { ctx.font = f(36, 700); text(fit('Лучшие в команде: ' + top.join(', '), 1500), W / 2, 780, ctx.font, C.gold, 'center'); }
+  ribbon(W / 2, 880, 700, 62, 'С НОВЫМ 2027 ГОДОМ!', 36);
+  if (logoImg) drawLogo(W / 2, 985, 360, 90);
+  ctx.globalAlpha = 1;
+}
 function drawResults(now, dt) {
   if (!results) { text('ИТОГИ', 60, 116, f(56, 900), C.gold); return; }
   const t = now - resAt;
+  if (results.game === 'tree') { fireworks(now, dt, t < 8000 ? 900 : 0); drawTreeGame(now, dt, true); return; }
   const rate = t < WIN_MS ? 330 : t < WIN_MS + 6000 ? 1100 : 0;
   fireworks(now, dt, rate);
-  if (t < WIN_MS) drawWinner(now, t);
+  if (t < WIN_MS) { if (results.team) drawTeamWinner(now, t); else drawWinner(now, t); }
   else drawPodium(now, t - WIN_MS);
 }
+
+// ======================================================================
+// ---------- игры вечера: подписи ----------
+const GAME_INFO = {
+  shout: { name: 'Новогодний крик', rule: 'кричите в телефон — чья полоска первой дойдёт до финиша', cd: 'Поднесите телефоны ко рту!', go: 'КРИЧИТЕ!' },
+  storm: { name: 'Снежная буря', rule: 'трясите телефоны — чья команда первой слепит снеговика', cd: 'Возьмите телефоны покрепче!', go: 'ТРЯСИТЕ!' },
+  snow: { name: 'Бой снежками', rule: 'свайп вверх по телефону — бросок в команду соперников', cd: 'Готовьте снежки!', go: 'БРОСАЙТЕ!' },
+  react: { name: 'Реакция', rule: 'нажмите, когда телефон станет зелёным. Раньше — фальстарт!', cd: 'Смотрите на свой телефон!', go: '' },
+  note: { name: 'Держи ноту', rule: 'спойте ноту и тяните её ровно', cd: 'Послушайте ноту!', go: 'ПОЙТЕ!' },
+  tree: { name: 'Общая ёлка', rule: 'повесьте игрушку с пожеланием на общую ёлку', cd: '', go: '' },
+};
+const NOTE_RU = ['ДО', 'ДО♯', 'РЕ', 'РЕ♯', 'МИ', 'ФА', 'ФА♯', 'СОЛЬ', 'СОЛЬ♯', 'ЛЯ', 'ЛЯ♯', 'СИ'];
+const TEAM_NAME = ['КРАСНЫЕ', 'ЗЕЛЁНЫЕ'], TEAM_COL = ['#e63946', '#3fd07a'], TEAM_DARK = ['#8e1b26', '#1d6b3c'];
+let teamsN = [0, 0], teamV = [0, 0], teamTarget = [0, 0], tlv = [0, 0], frontV = 50, frontT = 50, lastThrown = null;
+function teamMates(t) { return ranked.filter((p) => p.team === t); }
+
+// ---------- снежная буря ----------
+const BLIZ = [[], []];
+function snowman(cx, ground, p, t, now) {
+  const k = (a, b) => Math.max(0, Math.min(1, (p - a) / (b - a)));
+  const r1 = 125 * ease(k(0, 0.35)), r2 = 88 * ease(k(0.35, 0.65)), r3 = 62 * ease(k(0.65, 0.88));
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(cx, ground + 4, Math.max(30, r1 * 1.1), 18, 0, 0, Math.PI * 2); ctx.fill();
+  const sb = (x, y, r) => {
+    if (r < 2) return;
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, '#e3edf5'); g.addColorStop(1, '#a9bccd');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  const y1 = ground - r1, y2 = y1 - r1 - r2 + 18, y3 = y2 - r2 - r3 + 12;
+  sb(cx, y1, r1);
+  if (r2 > 2) sb(cx, y2, r2);
+  if (r3 > 2) sb(cx, y3, r3);
+  if (p >= 0.88) {                                   // пуговицы, глаза, нос
+    ctx.fillStyle = '#1a1a1a';
+    for (const dy of [-30, 0, 30]) { ctx.beginPath(); ctx.arc(cx, y2 + dy, 7, 0, Math.PI * 2); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(cx - 20, y3 - 12, 6, 0, Math.PI * 2); ctx.arc(cx + 20, y3 - 12, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff8a3d'; ctx.beginPath(); ctx.moveTo(cx, y3 - 2); ctx.lineTo(cx + (t ? -50 : 50), y3 + 6); ctx.lineTo(cx, y3 + 12); ctx.fill();
+  }
+  if (p >= 0.94) {                                   // шарф цвета команды и шляпа
+    ctx.fillStyle = TEAM_COL[t]; rr(cx - r3 - 6, y3 + r3 - 16, r3 * 2 + 12, 22, 10); ctx.fill();
+    ctx.fillRect(cx + (t ? -r3 + 4 : r3 - 26), y3 + r3 - 2, 22, 52);
+    ctx.fillStyle = '#1b1b1b'; ctx.fillRect(cx - 52, y3 - r3 + 4, 104, 12); ctx.fillRect(cx - 34, y3 - r3 - 58, 68, 64);
+    ctx.fillStyle = TEAM_COL[t]; ctx.fillRect(cx - 34, y3 - r3 - 12, 68, 12);
+  }
+  if (p >= 1) {                                      // руки-веточки и сияние
+    ctx.strokeStyle = '#5b3a1e'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - r2 + 6, y2 - 10); ctx.lineTo(cx - r2 - 80, y2 - 60); ctx.moveTo(cx - r2 - 50, y2 - 42); ctx.lineTo(cx - r2 - 62, y2 - 80);
+    ctx.moveTo(cx + r2 - 6, y2 - 10); ctx.lineTo(cx + r2 + 80, y2 - 60); ctx.moveTo(cx + r2 + 50, y2 - 42); ctx.lineTo(cx + r2 + 62, y2 - 80); ctx.stroke();
+    const pulse = 1 + 0.1 * Math.sin(now / 200);
+    ctx.globalAlpha = 0.5; ctx.drawImage(GLOW[1], cx - 220 * pulse, y2 - 220 * pulse, 440 * pulse, 440 * pulse); ctx.globalAlpha = 1;
+  }
+}
+function teamHeader(t, cx, big, sub) {
+  title(TEAM_NAME[t], cx, 236, 64);
+  ctx.save(); ctx.fillStyle = TEAM_COL[t]; ctx.globalAlpha = 0.9; rr(cx - 150, 252, 300, 8, 4); ctx.fill(); ctx.restore();
+  text(big, cx, 350, f(96, 900), C.fg, 'center');
+  text(sub, cx, 396, f(26, 600), C.mut, 'center');
+  const top = teamMates(t).slice(0, 3).filter((p) => p.v > 0);
+  if (top.length) { ctx.font = f(24, 700); text(fit('Лучшие: ' + top.map((p) => p.name).join(', '), 820), cx, 440, ctx.font, C.gold, 'center'); }
+}
+function raceHeader(label, el) {
+  text(label, 60, 116, f(52, 900), C.gold);
+  text(mmss(st.settings.limit * 1000 - el), 1860, 120, f(64, 800), C.fg, 'right');
+}
+function drawStorm(now, dt) {
+  const el = st.phase === 'race' ? elBase + (now - elAt) : 0;
+  for (let t = 0; t < 2; t++) {
+    teamV[t] += (teamTarget[t] - teamV[t]) * Math.min(1, dt * 5);
+    ctx.fillStyle = rgba(TEAM_COL[t], 0.07); ctx.fillRect(t * W / 2, 170, W / 2, H - 170);
+  }
+  ctx.setLineDash([16, 12]); ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(W / 2, 180); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
+  raceHeader(st.phase === 'race' ? 'СНЕЖНАЯ БУРЯ — ТРЯСИТЕ ТЕЛЕФОНЫ!' : 'СНЕЖНАЯ БУРЯ', el);
+  // метель: чем сильнее трясёт команда, тем гуще снег на её половине
+  for (let t = 0; t < 2; t++) {
+    const arr = BLIZ[t], x0 = t * W / 2, inten = st.phase === 'race' ? tlv[t] : 0;
+    let n = (15 + inten * 900) * dt;
+    while (n > 0 && arr.length < 700) { if (n >= 1 || Math.random() < n) arr.push({ x: x0 + Math.random() * W / 2, y: 170, vx: (t ? -1 : 1) * (40 + Math.random() * 160 * (0.3 + inten)), vy: 220 + Math.random() * 420 * (0.4 + inten), r: 1.5 + Math.random() * 3 }); n--; }
+    ctx.fillStyle = '#fff';
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const s = arr[i]; s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.y > H || s.x < x0 - 30 || s.x > x0 + W / 2 + 30) { arr.splice(i, 1); continue; }
+      ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const cx = W / 4 + t * W / 2;
+    teamHeader(t, cx, Math.floor(Math.min(100, teamV[t])) + '%', teamsN[t] + ' игр. · трясут на ' + Math.round(inten * 100) + '%');
+    // сугроб растёт вместе со снеговиком
+    const dh = 40 + teamV[t] * 0.5;
+    ctx.fillStyle = '#e8f0f6'; ctx.beginPath(); ctx.moveTo(x0, H);
+    for (let x = 0; x <= W / 2; x += 40) ctx.lineTo(x0 + x, H - dh + Math.sin((x + t * 300) / 90) * 10);
+    ctx.lineTo(x0 + W / 2, H); ctx.fill();
+    snowman(cx, H - dh + 8, Math.min(1, teamV[t] / 100), t, now);
+  }
+}
+
+// ---------- бой снежками ----------
+const SHOTS = [], SPLATS = [];
+function spawnShots(thrown) {
+  if (!lastThrown) { lastThrown = thrown.slice(); return; }
+  for (let t = 0; t < 2; t++) {
+    const d = thrown[t] - lastThrown[t];
+    const n = Math.min(5, d);
+    const lineX = 60 + (W - 120) * frontV / 100;
+    for (let i = 0; i < n; i++) {
+      const sx = t === 0 ? 40 + Math.random() * Math.max(60, lineX - 200) : lineX + 160 + Math.random() * Math.max(60, W - lineX - 200);
+      const tx = t === 0 ? lineX + 40 + Math.random() * Math.max(80, W - lineX - 100) : 60 + Math.random() * Math.max(80, lineX - 100);
+      SHOTS.push({ t, sx, sy: H + 20, tx, ty: 300 + Math.random() * 620, a: 0, dur: 0.5 + Math.random() * 0.35, delay: Math.random() * 0.1, h: 160 + Math.random() * 260 });
+    }
+  }
+  lastThrown = thrown.slice();
+}
+function drawSnowFight(now, dt) {
+  const el = st.phase === 'race' ? elBase + (now - elAt) : 0;
+  frontV += (frontT - frontV) * Math.min(1, dt * 4);
+  const lineX = 60 + (W - 120) * frontV / 100;
+  // территории команд
+  const gl = ctx.createLinearGradient(0, 0, lineX, 0); gl.addColorStop(0, rgba(TEAM_COL[0], 0.22)); gl.addColorStop(1, rgba(TEAM_COL[0], 0.08));
+  ctx.fillStyle = gl; ctx.fillRect(0, 170, lineX, H - 170);
+  const gr = ctx.createLinearGradient(lineX, 0, W, 0); gr.addColorStop(0, rgba(TEAM_COL[1], 0.08)); gr.addColorStop(1, rgba(TEAM_COL[1], 0.22));
+  ctx.fillStyle = gr; ctx.fillRect(lineX, 170, W - lineX, H - 170);
+  // снежная стена — линия фронта
+  ctx.fillStyle = '#e8f0f6'; ctx.beginPath(); ctx.moveTo(lineX - 16, 180);
+  for (let y = 180; y <= H; y += 30) ctx.lineTo(lineX - 16 + Math.sin(y / 40 + now / 600) * 6, y);
+  for (let y = H; y >= 180; y -= 30) ctx.lineTo(lineX + 16 + Math.sin(y / 37 + now / 700) * 6, y);
+  ctx.fill();
+  raceHeader(st.phase === 'race' ? 'БОЙ СНЕЖКАМИ — СВАЙП ВВЕРХ!' : 'БОЙ СНЕЖКАМИ', el);
+  // летящие снежки
+  for (let i = SHOTS.length - 1; i >= 0; i--) {
+    const s = SHOTS[i];
+    if (s.delay > 0) { s.delay -= dt; continue; }
+    s.a += dt / s.dur;
+    if (s.a >= 1) {
+      SPLATS.push({ x: s.tx, y: s.ty, age: 0, t: s.t, rot: Math.random() * 6 });
+      SHOTS.splice(i, 1); continue;
+    }
+    const x = s.sx + (s.tx - s.sx) * s.a, y = s.sy + (s.ty - s.sy) * s.a - Math.sin(s.a * Math.PI) * s.h;
+    const r = 22 - 8 * s.a;
+    ctx.fillStyle = rgba(TEAM_COL[s.t], 0.35); ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let i = SPLATS.length - 1; i >= 0; i--) {
+    const s = SPLATS[i]; s.age += dt;
+    if (s.age > 0.7) { SPLATS.splice(i, 1); continue; }
+    const a = 0.75 * (1 - s.age / 0.7), k = ease(s.age * 5);
+    ctx.globalAlpha = a; ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(s.x, s.y, 18 * k + 6, 11 * k + 4, s.rot, 0, Math.PI * 2); ctx.fill();
+    for (let j = 0; j < 6; j++) { const an = s.rot + j * 1.05; ctx.beginPath(); ctx.arc(s.x + Math.cos(an) * 30 * k, s.y + Math.sin(an) * 20 * k, 4, 0, Math.PI * 2); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  if (SHOTS.length > 300) SHOTS.splice(0, SHOTS.length - 300);
+  // подписи команд — поверх снежков, на подложке
+  const th2 = (results && results.team && results.team.thrown) || lastThrown || [0, 0];
+  for (let t = 0; t < 2; t++) {
+    const cx = t === 0 ? Math.max(330, lineX / 2) : Math.min(W - 330, (lineX + W) / 2);
+    rr(cx - 300, 180, 600, 280, 24); ctx.fillStyle = 'rgba(6,26,16,.72)'; ctx.fill();
+    const pc = th2[t] / Math.max(1, teamsN[t]);
+    teamHeader(t, cx, String(th2[t]), 'бросков · ' + pc.toFixed(1).replace('.', ',') + ' на игрока');
+  }
+}
+
+// ---------- реакция ----------
+let RX = { k: 0, n: 3, mode: 'ready', goAt: 0, res: null, at: 0 };
+const TV_GO_DELAY = 700;    // ТВ зеленеет чуть позже телефонов, чтобы никто не нажал раньше своего сигнала
+function drawReact(now, dt) {
+  if (RX.mode === 'wait' && now >= RX.goAt) RX.mode = 'go';
+  if (RX.mode === 'go') {
+    ctx.fillStyle = '#1fb35a'; ctx.fillRect(0, 0, W, H);
+    const s = 1 + 0.04 * Math.sin(now / 60);
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(s, s);
+    text('ЖМИ!', 0, 110, f(340, 900), '#ffffff', 'center'); ctx.restore();
+    return;
+  }
+  if (RX.mode === 'res' && RX.res) {
+    const r = RX.res;
+    text('ПОПЫТКА ' + r.k + ' ИЗ ' + r.n + ': САМЫЕ БЫСТРЫЕ', W / 2, 150, f(58, 900), C.gold, 'center');
+    r.top.forEach(([idx, name, ms], i) => {
+      const col = i < 5 ? 0 : 1, row = i % 5, x = col ? 1000 : 160, y = 270 + row * 128;
+      rr(x, y, 760, 104, 18); ctx.fillStyle = C.panel; ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 56, y + 52, 32, 0, Math.PI * 2); ctx.fillStyle = i < 3 ? MEDAL[i] : '#1c5238'; ctx.fill();
+      text(String(i + 1), x + 56, y + 64, f(32, 900), i < 3 ? '#1a1300' : C.fg, 'center');
+      ctx.font = f(40, 800); text(fit(name, 430), x + 110, y + 66, ctx.font, C.fg);
+      text((ms / 1000).toFixed(3).replace('.', ',') + ' с', x + 736, y + 66, f(40, 800), C.gold, 'right');
+    });
+    if (!r.top.length) text('Никто не успел нажать', W / 2, 520, f(48, 700), C.mut, 'center');
+    text(`Успели: ${r.ok} · Фальстарт: ${r.fs} · Не нажали: ${r.miss}`, W / 2, 960, f(36, 700), C.mut, 'center');
+    return;
+  }
+  // ждём сигнала
+  const pulse = 0.5 + 0.5 * Math.sin(now / 300);
+  ctx.fillStyle = `rgba(109,20,32,${0.55 + 0.15 * pulse})`; ctx.fillRect(0, 0, W, H);
+  text('СМОТРИТЕ НА СВОЙ ТЕЛЕФОН!', W / 2, 420, f(104, 900), C.gold, 'center');
+  text('Попытка ' + Math.max(1, RX.k) + ' из ' + RX.n, W / 2, 540, f(56, 800), C.fg, 'center');
+  text('Нажмите на экран телефона, как только он станет зелёным', W / 2, 640, f(38, 600), C.fg, 'center');
+  text('Раньше — фальстарт!', W / 2, 700, f(38, 800), '#ffb3b3', 'center');
+}
+
+// ---------- общая ёлка ----------
+const TREE_ITEMS = new Map();         // id -> игрушка
+let treeFeed = [], spot = null, spotAt = 0, treeNew = [];
+const BT = { w: 900, h: 960, cx: 450, tiers: [[70, 330, 200], [200, 520, 300], [360, 710, 390], [520, 880, 450]] };
+function inTree(x, y) {
+  for (const [top, bot, hw] of BT.tiers) {
+    if (y < top + 40 || y > bot - 12) continue;
+    if (Math.abs(x - BT.cx) < hw * (y - top) / (bot - top) - 26) return true;
+  }
+  return false;
+}
+function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
+const SLOTS = [];
+for (let i = 1; SLOTS.length < 600 && i < 40000; i++) {
+  const x = halton(i, 2) * BT.w, y = halton(i, 3) * BT.h;
+  if (inTree(x, y)) SLOTS.push([x, y]);
+}
+const BIGTREE = sprite(BT.w, BT.h, (g) => {
+  const cx = BT.cx;
+  g.fillStyle = '#5b3a1e'; g.fillRect(cx - 48, 860, 96, 90);
+  for (const [top, bot, hw] of BT.tiers) {
+    const lg = g.createLinearGradient(cx - hw, 0, cx + hw, 0);
+    lg.addColorStop(0, '#0f4a27'); lg.addColorStop(0.55, '#2c8a4b'); lg.addColorStop(1, '#0d4224');
+    g.fillStyle = lg; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx + hw, bot); g.quadraticCurveTo(cx, bot + 60, cx - hw, bot); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 10; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - hw * 0.97, bot - 4); g.quadraticCurveTo(cx, bot + 54, cx + hw * 0.97, bot - 4); g.stroke();
+  }
+});
+function ornSprite(kind) {
+  return sprite(56, 56, (g) => {
+    const x = 28, y = 30, r = 17;
+    if (kind === 'red' || kind === 'gold' || kind === 'blue') return ball(g, x, y, r, { red: C.red, gold: C.gold, blue: '#3b82f6' }[kind]);
+    g.lineJoin = 'round';
+    if (kind === 'star') {
+      g.beginPath();
+      for (let i = 0; i < 10; i++) { const rr2 = i % 2 ? 9 : 22, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); }
+      g.closePath(); g.fillStyle = C.gold; g.fill(); g.strokeStyle = '#fff3c4'; g.lineWidth = 2; g.stroke();
+    } else if (kind === 'bell') {
+      g.fillStyle = '#e0b030'; g.beginPath(); g.moveTo(x - 16, y + 12); g.quadraticCurveTo(x - 14, y - 16, x, y - 17); g.quadraticCurveTo(x + 14, y - 16, x + 16, y + 12); g.closePath(); g.fill();
+      g.fillStyle = '#b8861b'; g.beginPath(); g.arc(x, y + 14, 5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = C.red; g.fillRect(x - 6, y - 22, 12, 6);
+    } else if (kind === 'candy') {
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = C.red; g.lineWidth = 5;
+      for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(x, y, 5 + k * 5, k, k + 3.6); g.stroke(); }
+    } else if (kind === 'flake') {
+      g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.lineCap = 'round';
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3, ex = x + Math.cos(a) * 20, ey = y + Math.sin(a) * 20;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke();
+        const mx = x + Math.cos(a) * 12, my = y + Math.sin(a) * 12;
+        g.beginPath(); g.moveTo(mx, my); g.lineTo(mx + Math.cos(a + 0.8) * 6, my + Math.sin(a + 0.8) * 6);
+        g.moveTo(mx, my); g.lineTo(mx + Math.cos(a - 0.8) * 6, my + Math.sin(a - 0.8) * 6); g.stroke();
+      }
+    } else if (kind === 'heart') {
+      g.fillStyle = '#ff3b5c'; g.beginPath(); g.moveTo(x, y + 16);
+      g.bezierCurveTo(x - 26, y - 2, x - 12, y - 22, x, y - 8); g.bezierCurveTo(x + 12, y - 22, x + 26, y - 2, x, y + 16); g.fill();
+    }
+  });
+}
+const ORN_SPR = {};
+for (const k of ['red', 'gold', 'blue', 'star', 'bell', 'candy', 'flake', 'heart']) ORN_SPR[k] = ornSprite(k);
+function addOrn(a, fresh) {
+  const o = { id: a[0], idx: a[1], name: a[2], kind: a[3], text: a[4], slot: a[5], born: fresh ? performance.now() : -1e9 };
+  TREE_ITEMS.set(o.id, o);
+  if (fresh) {
+    treeFeed = treeFeed.filter((x) => x.id !== o.id);
+    if (o.text) treeFeed.unshift(o);
+    treeFeed = treeFeed.slice(0, 6);
+    treeNew.push(o.id);
+  }
+}
+function wrap(s, maxW, maxLines) {
+  const words = s.split(' '), lines = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width <= maxW) cur = t;
+    else { if (cur) lines.push(cur); cur = w; if (lines.length >= maxLines) break; }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) lines[maxLines - 1] = fit(lines[maxLines - 1] + '…', maxW);
+  return lines;
+}
+function drawTreeGame(now, dt, final) {
+  const tx = (W - BT.w) / 2, ty = 110;
+  ctx.drawImage(BIGTREE, tx, ty);
+  // звезда
+  const pulse = 1 + 0.08 * Math.sin(now / 500);
+  ctx.globalAlpha = 0.85; ctx.drawImage(GLOW[1], W / 2 - 80 * pulse, ty + 70 - 80 * pulse, 160 * pulse, 160 * pulse); ctx.globalAlpha = 1;
+  star(W / 2, ty + 70, 56, 24); ctx.fillStyle = C.gold; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff3c4'; ctx.stroke();
+  // прожектор на случайное пожелание
+  if (now - spotAt > 5000 && TREE_ITEMS.size) {
+    const withText = [...TREE_ITEMS.values()].filter((o) => o.text);
+    spot = withText.length ? withText[Math.floor(Math.random() * withText.length)] : null;
+    spotAt = now;
+  }
+  for (const o of TREE_ITEMS.values()) {
+    const s = SLOTS[o.slot % SLOTS.length]; if (!s) continue;
+    const age = (now - o.born) / 1000;
+    let x = tx + s[0], y = ty + s[1], sc2 = 1;
+    if (age < 1) { y -= (1 - ease(age)) * 500; sc2 = 1 + (1 - age) * 1.5; }
+    if (spot === o || age < 3) {
+      const g = 0.6 + 0.4 * Math.sin(now / 150);
+      ctx.globalAlpha = g; ctx.drawImage(GLOW[1], x - 50, y - 50, 100, 100); ctx.globalAlpha = 1;
+    }
+    const sz = 50 * sc2;
+    ctx.drawImage(ORN_SPR[o.kind] || ORN_SPR.red, x - sz / 2, y - sz / 2 - 2, sz, sz);
+  }
+  // слева — название и счётчик, справа — пожелания
+  title(final ? 'НАША ЁЛКА!' : 'ОБЩАЯ ЁЛКА', 250, 190, 60);
+  text('игрушек на ёлке', 250, 260, f(30, 600), C.mut, 'center');
+  text(String(TREE_ITEMS.size), 250, 400, f(140, 900), C.fg, 'center');
+  if (!final && qrImg) {
+    const qs = 250, qx = 125, qy = 520;
+    rr(qx - 14, qy - 14, qs + 28, qs + 28, 18); ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(qrImg, qx, qy, qs, qs); ctx.imageSmoothingEnabled = true;
+    text('Ещё не с нами? Сканируйте', 250, qy + qs + 60, f(24, 600), C.mut, 'center');
+  }
+  if (logoImg && final) drawLogo(250, 640, 360, 140);
+  const px = 1450, pw = 430;
+  text('ПОЖЕЛАНИЯ', px, 190, f(34, 900), C.gold);
+  let y = 220;
+  const cards = [];
+  if (spot && spot.text) cards.push([spot, true]);
+  for (const o of treeFeed) if (o !== spot && cards.length < 5) cards.push([o, false]);
+  if (!cards.length) text('Здесь появятся ваши пожелания', px, 260, f(26, 500), C.dim);
+  for (const [o, isSpot] of cards) {
+    ctx.font = f(isSpot ? 30 : 26, 600);
+    const lines = wrap(o.text, pw - 40, 3);
+    const h = 66 + lines.length * (isSpot ? 38 : 33);
+    rr(px, y, pw, h, 18); ctx.fillStyle = isSpot ? 'rgba(244,197,66,.16)' : C.panel; ctx.fill();
+    if (isSpot) { ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke(); }
+    ctx.drawImage(ORN_SPR[o.kind] || ORN_SPR.red, px + 12, y + 8, 40, 40);
+    ctx.font = f(26, 800); text(fit(o.name, pw - 80), px + 60, y + 38, ctx.font, C.gold);
+    ctx.font = f(isSpot ? 30 : 26, 600); ctx.fillStyle = C.fg; ctx.textAlign = 'left';
+    lines.forEach((l, i) => ctx.fillText(l, px + 20, y + 78 + i * (isSpot ? 38 : 33)));
+    y += h + 14;
+    if (y > 1000) break;
+  }
+}
+
 
 // ---------- кадр ----------
 let last = performance.now();
@@ -699,12 +1112,16 @@ function frame(now) {
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
   ctx.textBaseline = 'alphabetic';
   ctx.drawImage(BG, 0, 0);
-  const racing = st.phase === 'race' || st.phase === 'countdown';
+  const racing = (st.phase === 'race' || st.phase === 'countdown') && st.game !== 'tree';
   drawSnow(now, dt, racing ? 0.4 : 1, racing ? 70 : FLAKES.length);
   if (st.phase === 'lobby') drawLobby(now, dt);
   else if (st.phase === 'results') drawResults(now, dt);
+  else if (st.game === 'tree') drawTreeGame(now, dt, false);
   else {
-    drawRace(now, dt);
+    if (st.game === 'storm') drawStorm(now, dt);
+    else if (st.game === 'snow') drawSnowFight(now, dt);
+    else if (st.game === 'react') { if (st.phase === 'race') drawReact(now, dt); }
+    else drawRace(now, dt);
     if (st.phase === 'countdown') drawCountdown(now); else drawGo(now);
   }
   drawGarland(now);
