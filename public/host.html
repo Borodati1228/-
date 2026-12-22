@@ -3,137 +3,201 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Кто громче? — пульт</title>
+<title>Новогодний крик — пульт</title>
 <style>
   :root { --bg:#0b1020; --panel:#131a33; --line:#232c55; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --bad:#ff6b6b; --ok:#3fd08a; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,"Segoe UI",Roboto,sans-serif; }
-  .wrap { max-width:1200px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns: 1fr 380px; }
-  .card { background:var(--panel); border-radius:16px; padding:18px; }
-  h1 { margin:0 0 4px; font-size:26px; } h2 { margin:0 0 12px; font-size:17px; color:var(--mut); font-weight:600; }
-  .status { display:flex; gap:28px; flex-wrap:wrap; align-items:baseline; }
-  .big { font-size:42px; font-weight:800; }
+  header { display:flex; align-items:center; gap:18px; padding:14px 22px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:22px; } header h1 b { color:var(--acc); }
+  .pill { padding:6px 14px; border-radius:20px; background:#1d2550; font-size:15px; }
+  .pill.ok { background:rgba(63,208,138,.15); color:var(--ok); } .pill.bad { background:rgba(255,107,107,.15); color:var(--bad); }
+  header .sp { flex:1; }
+  header a { color:var(--mut); font-size:14px; cursor:pointer; }
+  .wrap { display:grid; gap:18px; padding:18px 22px; grid-template-columns:minmax(0,1fr) 340px; max-width:1400px; margin:0 auto; }
+  .card { background:var(--panel); border-radius:18px; padding:20px; }
   .mut { color:var(--mut); }
-  .btns { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
-  button { font:inherit; font-weight:700; padding:14px 20px; border-radius:12px; border:0; cursor:pointer; background:#283166; color:var(--fg); }
-  button.main { background:var(--acc); color:#1a1300; font-size:20px; padding:16px 28px; }
-  button.danger { background:transparent; border:2px solid var(--bad); color:var(--bad); }
-  button:disabled { opacity:.4; cursor:default; }
-  label { display:grid; gap:6px; color:var(--mut); font-size:14px; }
-  select { font:inherit; padding:10px; border-radius:10px; background:#0f1530; color:var(--fg); border:2px solid var(--line); }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  #list { max-height:60vh; overflow:auto; display:grid; gap:4px; margin-top:10px; }
+  .status { display:flex; gap:36px; align-items:flex-end; flex-wrap:wrap; margin-bottom:16px; }
+  .status .v { font-size:44px; font-weight:800; line-height:1; } .status .l { color:var(--mut); font-size:14px; margin-bottom:6px; }
+  #bMain { width:100%; font:inherit; font-size:34px; font-weight:900; letter-spacing:.5px; padding:30px; border:0; border-radius:18px;
+    cursor:pointer; background:var(--acc); color:#1a1300; transition:transform .05s; }
+  #bMain:active { transform:scale(.99); }
+  #bMain.stop { background:var(--bad); color:#fff; }
+  #bMain:disabled { background:#283166; color:var(--mut); cursor:default; }
+  .hint { color:var(--mut); font-size:14px; margin-top:8px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  button.sec { font:inherit; font-weight:700; padding:13px 18px; border-radius:12px; border:0; cursor:pointer; background:#283166; color:var(--fg); }
+  button.sec.tv { background:#1f4f86; } button.sec:disabled { opacity:.4; cursor:default; }
+  #tvTip { display:none; margin-top:12px; padding:12px 14px; border-radius:12px; background:#0f1530; color:var(--mut); font-size:14px; }
+  h2 { margin:0 0 14px; font-size:17px; color:var(--mut); font-weight:600; }
+  .set { display:grid; gap:16px; }
+  .set .name { font-weight:600; margin-bottom:6px; } .set .name span { color:var(--mut); font-weight:400; font-size:14px; }
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button { font:inherit; padding:9px 14px; border-radius:10px; border:2px solid var(--line); background:#0f1530; color:var(--fg); cursor:pointer; }
+  .seg button.on { border-color:var(--acc); background:rgba(255,207,63,.12); color:var(--acc); font-weight:700; }
+  #pend { display:none; color:var(--acc); font-size:14px; }
+  #lead { display:grid; gap:4px; margin-top:16px; }
+  .lr { display:flex; gap:10px; padding:6px 10px; background:#0f1530; border-radius:8px; }
+  .lr b { width:24px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
+  #list { max-height:calc(100vh - 300px); overflow:auto; display:grid; gap:4px; margin-top:10px; }
   .pl { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:8px; background:#0f1530; }
   .pl .dot { width:9px; height:9px; border-radius:50%; background:var(--ok); flex:none; }
   .pl.off .dot { background:#4a5384; } .pl.off .nm { color:var(--mut); }
   .pl .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .pl button { padding:4px 10px; font-size:14px; background:transparent; color:var(--bad); }
+  .pl button { padding:2px 10px; font-size:15px; background:transparent; color:var(--bad); border:0; cursor:pointer; }
   input[type=search] { width:100%; font:inherit; padding:10px; border-radius:10px; background:#0f1530; color:var(--fg); border:2px solid var(--line); }
-  #lead { display:grid; gap:4px; }
-  .lr { display:flex; gap:10px; } .lr b { width:26px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
-  #conn { position:fixed; top:0; left:0; right:0; text-align:center; background:var(--bad); padding:6px; display:none; }
-  a { color:var(--acc); }
-  .hint { font-size:13px; color:var(--mut); margin-top:10px; }
+  button.danger { font:inherit; font-weight:700; padding:10px 14px; border-radius:10px; cursor:pointer; background:transparent; border:2px solid var(--bad); color:var(--bad); margin-top:12px; width:100%; }
+  #conn { display:none; }
+  #keyBox { position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; }
+  #keyBox form { display:grid; gap:14px; width:360px; text-align:center; }
+  #keyBox input { font:inherit; font-size:20px; padding:14px; border-radius:12px; border:2px solid var(--line); background:#131a33; color:var(--fg); text-align:center; }
+  #keyBox button { font:inherit; font-size:18px; font-weight:800; padding:14px; border-radius:12px; border:0; background:var(--acc); color:#1a1300; cursor:pointer; }
+  @media (max-width:900px) { .wrap { grid-template-columns:1fr; } #list { max-height:50vh; } }
 </style>
 </head>
 <body>
-<div id="conn">Нет связи с сервером…</div>
+<header>
+  <h1>🎄 Новогодний <b>крик</b> — пульт</h1>
+  <span class="pill" id="conn">Нет связи…</span>
+  <span class="pill bad" id="tvState">Экран ТВ не открыт</span>
+  <span class="sp"></span>
+  <a id="forget">сменить ключ</a>
+</header>
+
 <div class="wrap">
-  <div style="display:grid;gap:16px;align-content:start">
-    <div class="card">
-      <h1>Кто громче? — пульт ведущего</h1>
+  <div style="display:grid;gap:18px;align-content:start">
+    <section class="card">
       <div class="status">
-        <div><div class="mut">Сейчас</div><div class="big" id="phase">—</div></div>
-        <div><div class="mut">Игроков в сети</div><div class="big" id="online">0</div></div>
-        <div><div class="mut">Раунд</div><div class="big" id="round">0</div></div>
-        <div><div class="mut">Время</div><div class="big" id="timer">—</div></div>
+        <div><div class="l">Сейчас</div><div class="v" id="phase">—</div></div>
+        <div><div class="l">Игроков в сети</div><div class="v" id="online">0</div></div>
+        <div><div class="l">Раунд</div><div class="v" id="round">0</div></div>
+        <div><div class="l">Осталось</div><div class="v" id="timer">—</div></div>
       </div>
-      <div class="btns">
-        <button class="main" id="bStart">▶ Старт раунда</button>
-        <button id="bStop">■ Завершить раунд</button>
-        <button id="bLobby">↩ Показать QR (лобби)</button>
-        <button id="bView">Вид: эквалайзер</button>
+      <button id="bMain">▶ НАЧАТЬ РАУНД</button>
+      <div class="hint" id="mainHint">Пробел на клавиатуре — то же самое</div>
+      <div class="row">
+        <button class="sec tv" id="bTv">📺 Открыть экран для ТВ</button>
+        <button class="sec" id="bQr">Показать QR-код</button>
+        <button class="sec" id="bView">Вид гонки: полосы</button>
       </div>
-      <p class="hint">Экран для телевизора: <a id="screenLink" target="_blank">открыть в новом окне</a> → перетащите окно на телевизор → нажмите F (полный экран).
-        На экране тоже работают клавиши: Пробел — старт/стоп, V — вид.</p>
-    </div>
+      <div id="tvTip"></div>
+      <div id="lead"></div>
+    </section>
 
-    <div class="card">
-      <h2>Настройки раунда</h2>
-      <div class="grid2">
-        <label>Сколько кричать до финиша (на полной громкости)
-          <select id="sTarget"><option value="5">5 секунд — быстро</option><option value="8">8 секунд — обычно</option>
-            <option value="12">12 секунд</option><option value="18">18 секунд — долго</option></select></label>
-        <label>Лимит времени раунда
-          <select id="sLimit"><option value="30">30 секунд</option><option value="45">45 секунд</option><option value="60">1 минута</option>
-            <option value="90">1,5 минуты</option><option value="120">2 минуты</option></select></label>
-        <label>Раунд заканчивается, когда финишировали
-          <select id="sWin"><option value="1">1 игрок</option><option value="3">3 игрока</option><option value="5">5 игроков</option>
-            <option value="10">10 игроков</option></select></label>
-        <label>Чувствительность микрофонов
-          <select id="sSens"><option value="low">Низкая — зал очень шумный</option><option value="normal">Обычная</option>
-            <option value="high">Высокая — зал тихий</option></select></label>
+    <section class="card">
+      <h2>Настройки <span id="pend">· применятся со следующего раунда</span></h2>
+      <div class="set">
+        <div><div class="name">Длина гонки <span>— сколько секунд кричать на полной громкости до финиша</span></div>
+          <div class="seg" data-k="target"><button data-v="5">Короткая · 5 с</button><button data-v="8">Обычная · 8 с</button>
+            <button data-v="12">Длинная · 12 с</button><button data-v="18">Очень длинная · 18 с</button></div></div>
+        <div><div class="name">Раунд заканчивается <span>— когда до финиша дошли</span></div>
+          <div class="seg" data-k="winners"><button data-v="1">1 игрок</button><button data-v="3">3 игрока</button>
+            <button data-v="5">5 игроков</button><button data-v="10">10 игроков</button></div></div>
+        <div><div class="name">Лимит времени <span>— если до финиша никто не дошёл</span></div>
+          <div class="seg" data-k="limit"><button data-v="30">30 с</button><button data-v="45">45 с</button><button data-v="60">1 мин</button>
+            <button data-v="90">1,5 мин</button><button data-v="120">2 мин</button></div></div>
+        <div><div class="name">Чувствительность микрофонов</div>
+          <div class="seg" data-k="sens"><button data-v="low">Низкая — зал очень шумный</button><button data-v="normal">Обычная</button>
+            <button data-v="high">Высокая — зал тихий</button></div></div>
       </div>
-      <p class="hint">Настройки применяются со следующего раунда. Если все доходят до финиша слишком быстро — увеличьте время или снизьте чувствительность.</p>
-    </div>
-
-    <div class="card">
-      <h2>Лидеры</h2>
-      <div id="lead"><span class="mut">Появятся во время раунда</span></div>
-    </div>
+    </section>
   </div>
 
-  <div class="card" style="align-self:start">
-    <h2>Игроки (<span id="cnt">0</span>)</h2>
+  <aside class="card" style="align-self:start">
+    <h2>Игроки: <span id="cnt">0</span></h2>
     <input type="search" id="q" placeholder="Найти имя…">
     <div id="list"></div>
-    <div class="btns"><button class="danger" id="bClear">Удалить всех игроков</button></div>
-    <p class="hint">✕ убирает игрока с экрана (например, за неприличное имя). «Удалить всех» — после репетиции, перед началом мероприятия.</p>
-  </div>
+    <button class="danger" id="bClear">Удалить всех игроков</button>
+    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия.</p>
+  </aside>
 </div>
+
+<div id="keyBox"><form id="keyForm">
+  <div style="font-size:22px;font-weight:700">Ключ ведущего</div>
+  <div class="mut">Значение HOST_KEY из настроек Render. Вводится один раз — пульт и экран его запомнят.</div>
+  <input id="keyIn" autocomplete="off" spellcheck="false">
+  <button>Войти</button>
+  <div id="keyErr" style="color:var(--bad)"></div>
+</form></div>
 
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
-let key = new URLSearchParams(location.search).get('key') || sessionStorage.getItem('kg_key') || '';
-if (!key) key = (prompt('Ключ ведущего') || '').trim();
-$('screenLink').href = '/screen?key=' + encodeURIComponent(key);
+const fromUrl = new URLSearchParams(location.search).get('key');
+let key = fromUrl || localStorage.getItem('kg_key') || '';
+if (fromUrl) history.replaceState(null, '', location.pathname);   // ключ не остаётся в адресной строке
 
-let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map(), elBase = 0, elAt = 0, scores = [];
+let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map();
+let elBase = 0, elAt = 0, tvCount = 0, tvWin = null;
 const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
 
+function askKey(err) {
+  $('keyBox').style.display = 'flex';
+  $('keyErr').textContent = err || '';
+  $('keyIn').value = '';
+  setTimeout(() => $('keyIn').focus(), 50);
+}
+$('keyForm').onsubmit = (e) => {
+  e.preventDefault();
+  key = $('keyIn').value.trim();
+  if (!key) return;
+  $('keyBox').style.display = 'none';
+  if (ws) ws.close(); else connect();
+};
+$('forget').onclick = () => { localStorage.removeItem('kg_key'); key = ''; if (ws) ws.close(); askKey(''); };
+
 function connect() {
+  if (!key) return askKey('');
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.onopen = () => { tries = 0; $('conn').style.display = 'none'; ws.send(JSON.stringify({ t: 'hello', role: 'host', key })); };
   ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } on(m); };
   ws.onclose = (e) => {
-    $('conn').style.display = 'block';
-    if (e.code === 4003) { $('conn').textContent = 'Неверный ключ ведущего. Откройте ссылку из консоли сервера.'; sessionStorage.removeItem('kg_key'); return; }
+    ws = null;
+    if (e.code === 4003) { localStorage.removeItem('kg_key'); key = ''; askKey('Неверный ключ. Проверьте HOST_KEY в Render.'); return; }
+    if (!key) return;
+    $('conn').style.display = ''; $('conn').className = 'pill bad'; $('conn').textContent = 'Нет связи, переподключаюсь…';
     tries++; setTimeout(connect, Math.min(5000, 500 * tries));
   };
 }
 function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ t: 'cmd', c }, extra))); }
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"hb"}'); }, 45000);
 
 function on(m) {
-  if (m.t === 'welcome') sessionStorage.setItem('kg_key', key);
+  if (m.t === 'welcome') localStorage.setItem('kg_key', key);
   if (m.t === 'state') {
     st = m;
     if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
     $('phase').textContent = PH[m.phase] || m.phase;
     $('round').textContent = m.round;
-    $('bStart').disabled = m.phase === 'race' || m.phase === 'countdown';
-    $('bStop').disabled = m.phase !== 'race';
+    const b = $('bMain');
+    b.disabled = m.phase === 'countdown';
+    b.className = m.phase === 'race' ? 'stop' : '';
+    b.textContent = { lobby: '▶ НАЧАТЬ РАУНД', countdown: 'ОТСЧЁТ 3-2-1…', race: '■ ОСТАНОВИТЬ РАУНД', results: '▶ СЛЕДУЮЩИЙ РАУНД' }[m.phase];
+    $('mainHint').textContent = {
+      lobby: 'На экране QR-код. Когда все вошли — жмите. Пробел — то же самое.',
+      countdown: 'Идёт отсчёт на экране.',
+      race: 'Раунд закончится сам, когда финишируют игроки или кончится время.',
+      results: 'На экране победитель и пьедестал. Можно сразу следующий раунд или «Показать QR-код».',
+    }[m.phase];
+    $('bQr').disabled = m.phase === 'lobby' || m.phase === 'countdown' || m.phase === 'race';
     $('bClear').disabled = m.phase === 'race' || m.phase === 'countdown';
-    $('bView').textContent = 'Вид: ' + (m.view === 'grid' ? 'сетка с именами' : 'эквалайзер');
+    $('bView').textContent = 'Вид гонки: ' + (m.view === 'grid' ? 'сетка с именами' : 'полосы');
     const cfg = m.pending || m.settings;
-    $('sTarget').value = cfg.target; $('sLimit').value = cfg.limit;
-    $('sWin').value = cfg.winners; $('sSens').value = cfg.sens;
-    if (m.phase === 'lobby' || m.phase === 'countdown') $('lead').innerHTML = '<span class="mut">Появятся во время раунда</span>';
+    for (const seg of document.querySelectorAll('.seg')) {
+      for (const btn of seg.children) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
+    }
+    $('pend').style.display = m.pending ? 'inline' : 'none';
+    if (m.phase === 'lobby' || m.phase === 'countdown') $('lead').textContent = '';
   }
   if (m.t === 'roster') {
     roster = []; names.clear();
     for (let i = 0; i < m.p.length; i += 3) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2] }); names.set(m.p[i], m.p[i + 1]); }
     $('online').textContent = m.online; $('cnt').textContent = m.total;
+    tvCount = m.tv || 0;
+    $('tvState').className = 'pill ' + (tvCount ? 'ok' : 'bad');
+    $('tvState').textContent = tvCount ? '📺 Экран ТВ подключён' : 'Экран ТВ не открыт';
+    $('bTv').textContent = tvCount ? '📺 Открыть экран ещё раз' : '📺 Открыть экран для ТВ';
+    if (tvCount) $('tvTip').style.display = 'none';
     drawList();
   }
   if (m.t === 'sc') {
@@ -141,9 +205,9 @@ function on(m) {
     const a = m.p, r = [];
     for (let i = 0; i < a.length; i += 3) r.push([a[i], a[i + 1], a[i + 2]]);
     r.sort((x, y) => (x[2] && y[2]) ? x[2] - y[2] : (x[2] ? -1 : y[2] ? 1 : y[1] - x[1]));
-    lead(r.slice(0, 10).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1) + ' с' : Math.floor(x[1] / 10) + '%']));
+    lead(r.slice(0, 5).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(x[1] / 10) + '%']));
   }
-  if (m.t === 'results') lead(m.top.map((r) => [r[1], r[3] ? (r[3] / 1000).toFixed(1) + ' с' : Math.floor(r[2] / 10) + '%']));
+  if (m.t === 'results') lead(m.top.slice(0, 5).map((r) => [r[1], r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%']));
 }
 function lead(rows) {
   const box = $('lead'); box.textContent = '';
@@ -162,19 +226,60 @@ function drawList() {
     const d = document.createElement('div'); d.className = 'pl' + (p.on ? '' : ' off');
     const dot = document.createElement('span'); dot.className = 'dot';
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.name;
-    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Удалить из игры';
-    x.onclick = () => { if (confirm('Удалить «' + p.name + '» из игры?')) cmd('kick', { idx: p.idx }); };
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Убрать из игры';
+    x.onclick = () => { if (confirm('Убрать «' + p.name + '» из игры?')) cmd('kick', { idx: p.idx }); };
     d.append(dot, nm, x); box.append(d);
   });
 }
-$('q').oninput = drawList;
-$('bStart').onclick = () => cmd('start');
-$('bStop').onclick = () => cmd('stop');
-$('bLobby').onclick = () => cmd('lobby');
+
+// ---------- экран для ТВ ----------
+async function otherScreen(ask) {
+  if (!('getScreenDetails' in window)) return null;
+  try {
+    if (!ask) {
+      const p = await navigator.permissions.query({ name: 'window-management' });
+      if (p.state !== 'granted') return null;
+    }
+    const sd = await window.getScreenDetails();
+    return sd.screens.find((s) => s !== sd.currentScreen) || null;
+  } catch { return null; }
+}
+$('bTv').onclick = async () => {
+  const scr = await otherScreen(false);     // без вопроса, если разрешение уже есть
+  const feat = scr
+    ? `popup,left=${scr.availLeft},top=${scr.availTop},width=${scr.availWidth},height=${scr.availHeight}`
+    : 'popup,width=1280,height=720';
+  tvWin = window.open('/tv', 'kg_tv', feat);
+  const tip = $('tvTip');
+  tip.style.display = 'block';
+  if (!tvWin) { tip.textContent = 'Браузер заблокировал окно. Разрешите всплывающие окна для этого сайта (значок справа в адресной строке) и нажмите кнопку ещё раз.'; return; }
+  tip.textContent = 'Окно экрана открыто. Перетащите его на телевизор и нажмите на нём «На весь экран».';
+  if (!scr) {
+    const s2 = await otherScreen(true);    // Chrome спросит разрешение «Управление окнами»
+    if (s2 && tvWin && !tvWin.closed) {
+      try { tvWin.moveTo(s2.availLeft, s2.availTop); tvWin.resizeTo(s2.availWidth, s2.availHeight); } catch {}
+      tip.textContent = 'Окно экрана перенесено на телевизор. Нажмите на нём «На весь экран».';
+    }
+  } else tip.textContent = 'Окно экрана открыто на телевизоре. Нажмите на нём «На весь экран».';
+};
+
+$('bMain').onclick = () => cmd('next');
+$('bQr').onclick = () => cmd('lobby');
 $('bView').onclick = () => cmd('view', { v: st.view === 'grid' ? 'eq' : 'grid' });
 $('bClear').onclick = () => { if (confirm('Удалить всех игроков? Им придётся заново сканировать QR-код.')) cmd('clear'); };
-for (const id of ['sTarget', 'sLimit', 'sWin', 'sSens']) $(id).onchange = () => cmd('settings', {
-  s: { target: $('sTarget').value, limit: $('sLimit').value, winners: $('sWin').value, sens: $('sSens').value } });
+$('q').oninput = drawList;
+for (const seg of document.querySelectorAll('.seg')) {
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const cfg = Object.assign({}, st.pending || st.settings, { [seg.dataset.k]: b.dataset.v });
+    cmd('settings', { s: cfg });
+  });
+}
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.target.tagName === 'INPUT' || $('keyBox').style.display === 'flex') return;
+  e.preventDefault();
+  if (!$('bMain').disabled) cmd('next');
+});
 setInterval(() => {
   if (st.phase === 'race') {
     const s = Math.max(0, Math.ceil((st.settings.limit * 1000 - (elBase + performance.now() - elAt)) / 1000));

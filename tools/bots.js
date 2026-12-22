@@ -32,9 +32,9 @@ function bot(i) {
         if (Math.random() < 0.04) burst = 1 - burst;                  // вдох / крик
         const lv = burst ? 0.1 * Math.random() : Math.min(1, power * (0.7 + 0.4 * Math.random()));
         score = Math.min(100, score + Math.pow(lv, 1.6) * (100 / SENS_T(st)) * dt);
-        if (now - lastSend > 150 && !fin) {
+        if (now - lastSend > 250 && !fin) {
           lastSend = now; sent++;
-          ws.send(JSON.stringify({ t: 's', v: Math.round(score * 100) / 100, r: round }));
+          ws.send('s|' + round + '|' + (Math.round(score * 100) / 100));
           if (score >= 100) fin = true;
         }
       }, 50);

@@ -1,5 +1,5 @@
 'use strict';
-// «Кто громче?» — сервер игры.
+// «Новогодний крик» (игра «Кто громче?») — сервер игры.
 // Телефоны открывают «/», большой экран — «/screen?key=…», пульт ведущего — «/host?key=…».
 const http = require('http');
 const fs = require('fs');
@@ -346,7 +346,7 @@ setInterval(() => {
 
 server.listen(PORT, () => {
   console.log('==============================================');
-  console.log(' «Кто громче?» запущен, порт ' + PORT);
+  console.log(' «Новогодний крик» запущен, порт ' + PORT);
   console.log(' Телефоны:      /');
   console.log(' Пульт:         /pult   (ключ: ' + HOST_KEY + ')');
   console.log(' Экран для ТВ:  /tv');

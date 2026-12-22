@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020">
-<title>Кто громче?</title>
+<meta name="theme-color" content="#0d2a1d">
+<title>Новогодний крик</title>
 <style>
-  :root { --bg:#0b1020; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --acc2:#3fd0ff; --bad:#ff6b6b; }
+  :root { --bg:#0b2419; --fg:#fff6e0; --mut:#a9c7b5; --acc:#f4c542; --acc2:#3fd07a; --red:#d62839; --bad:#ff6b6b; }
   * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-  html,body { height:100%; background:var(--bg); color:var(--fg);
+  html,body { height:100%; background:linear-gradient(#143c2c,#06170f) fixed; background-color:var(--bg); color:var(--fg);
     font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   body { display:flex; }
   #fill { position:fixed; left:0; right:0; bottom:0; height:0;
-    background:linear-gradient(0deg,#ff7a1a,#ffcf3f); transition:height .12s linear; z-index:0; }
+    background:linear-gradient(0deg,#b31b2c,#e63946 45%,#ff8a3d 75%,#f4c542); transition:height .12s linear; z-index:0; }
   .v { display:none; position:relative; z-index:1; flex:1; flex-direction:column; align-items:center;
     justify-content:center; text-align:center; padding:28px 22px calc(28px + env(safe-area-inset-bottom)); gap:18px; }
   .v.on { display:flex; }
@@ -20,32 +20,44 @@
   h1 b { color:var(--acc); }
   .mut { color:var(--mut); }
   input { width:100%; max-width:360px; font:inherit; font-size:22px; padding:16px 18px; border-radius:14px;
-    border:2px solid #2a3360; background:#131a33; color:var(--fg); text-align:center; outline:none; }
+    border:2px solid #24543d; background:#0f3021; color:var(--fg); text-align:center; outline:none; }
   input:focus { border-color:var(--acc2); }
   button { width:100%; max-width:360px; font:inherit; font-size:22px; font-weight:700; padding:17px; border:0;
-    border-radius:14px; background:var(--acc); color:#1a1300; }
+    border-radius:14px; background:var(--red); color:#fff6e0; box-shadow:0 0 0 3px rgba(244,197,66,.6) inset; }
   button:disabled { opacity:.5; }
   .err { color:var(--bad); min-height:1.4em; }
-  .meter { width:100%; max-width:360px; height:18px; border-radius:9px; background:#1b2347; overflow:hidden; }
-  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--acc2),var(--acc)); transition:width .08s; }
+  .meter { width:100%; max-width:360px; height:18px; border-radius:9px; background:#0d3221; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,#d62839,var(--acc)); transition:width .08s; }
   .name { font-size:28px; font-weight:700; color:var(--acc); word-break:break-word; }
   .big { font-size:150px; font-weight:800; line-height:1; }
   .shout { font-size:64px; font-weight:900; line-height:1; transition:transform .08s; }
   .pct { font-size:44px; font-weight:800; }
-  .place { font-size:22px; font-weight:600; background:rgba(11,16,32,.65); padding:6px 16px; border-radius:20px; }
-  #vRace .meter { background:rgba(11,16,32,.6); }
-  .card { background:#131a33; border-radius:18px; padding:18px 20px; max-width:380px; width:100%; }
+  .place { font-size:22px; font-weight:600; background:rgba(6,23,15,.7); padding:6px 16px; border-radius:20px; }
+  #vRace .meter { background:rgba(6,23,15,.6); }
+  .card { background:rgba(15,48,33,.9); border-radius:18px; padding:18px 20px; max-width:380px; width:100%; }
   ol.how { text-align:left; padding-left:22px; display:grid; gap:6px; }
   #net { position:fixed; top:0; left:0; right:0; padding:8px; background:var(--bad); color:#fff; text-align:center;
     font-size:15px; transform:translateY(-100%); transition:transform .2s; z-index:5; }
   #net.on { transform:none; }
+  .ribbon { background:var(--red); color:var(--fg); font-weight:800; font-size:16px; letter-spacing:.5px; padding:6px 16px; border-radius:6px;
+    box-shadow:0 0 0 2px rgba(244,197,66,.7) inset; }
+  .snow { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
+  .snow i { position:absolute; top:-20px; color:#fff; opacity:.7; font-style:normal; animation:fall linear infinite; }
+  @keyframes fall { to { transform:translate3d(30px,110vh,0) rotate(200deg); } }
+  .gar { position:fixed; top:0; left:0; right:0; height:22px; z-index:2; pointer-events:none;
+    background:radial-gradient(circle at 10px 12px,#ff3b4a 4px,transparent 5px) 0 0/40px 22px,
+               radial-gradient(circle at 30px 12px,#f4c542 4px,transparent 5px) 0 0/40px 22px; animation:blink 1.6s steps(2) infinite; }
+  @keyframes blink { 50% { filter:hue-rotate(120deg) brightness(1.3); } }
 </style>
 </head>
 <body>
+<div class="snow" id="snow"></div>
+<div class="gar"></div>
 <div id="fill"></div>
 
 <section class="v on" id="vJoin">
-  <h1>Кто <b>громче?</b></h1>
+  <div class="ribbon">С НОВЫМ 2027 ГОДОМ!</div>
+  <h1>Новогодний <b>крик</b></h1>
   <p class="mut">Введите имя — оно появится на большом экране</p>
   <input id="name" maxlength="20" placeholder="Ваше имя" autocomplete="nickname" enterkeyhint="go">
   <button id="go">Играть</button>
@@ -95,6 +107,16 @@
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
+// лёгкий снег: 14 снежинок на CSS
+for (let i = 0; i < 14; i++) {
+  const el = document.createElement('i');
+  el.textContent = i % 3 ? '•' : '❄';
+  el.style.left = (Math.random() * 100) + 'vw';
+  el.style.fontSize = (8 + Math.random() * 14) + 'px';
+  el.style.animationDuration = (7 + Math.random() * 8) + 's';
+  el.style.animationDelay = (-Math.random() * 15) + 's';
+  $('snow').appendChild(el);
+}
 const SENS = { low: [-30, -3], normal: [-42, -8], high: [-52, -16] };   // дБ: порог тишины и «максимум»
 
 let id = localStorage.getItem('kg_id');
@@ -175,9 +197,9 @@ setInterval(() => {
   if (racing) {
     score = Math.min(100, score + Math.pow(level, 1.6) * (100 / st.settings.target) * dt);
     if (score >= 100) { finished = true; if (navigator.vibrate) navigator.vibrate([80, 60, 160]); }
-    if ((now - lastSend > 150 && score - sent >= 0.1) || (finished && sent < 100)) {
+    if ((now - lastSend > 250 && score - sent >= 0.1) || (finished && sent < 100)) {
       lastSend = now;
-      if (wsSend({ t: 's', v: Math.round(score * 100) / 100, r: raceRound })) sent = score;
+      if (ws && ws.readyState === 1) { ws.send('s|' + raceRound + '|' + (Math.round(score * 100) / 100)); sent = score; }
     }
   }
   paint();
@@ -317,6 +339,9 @@ async function join() {
 $('go').onclick = join;
 $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 $('mBtn').onclick = () => { view('vJoin'); join(); };
+
+// пульс раз в 45 секунд: бесплатный хостинг усыпляет сервер, если ему 15 минут никто ничего не присылает
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('h'); }, 45000);
 
 async function keepAwake() {
   try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
