@@ -1,0 +1,13 @@
+{
+  "name": "kto-gromche",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Игра «Кто громче» на сотни участников: телефоны + большой экран",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "bots": "node tools/bots.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

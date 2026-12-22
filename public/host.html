@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кто громче? — пульт</title>
+<style>
+  :root { --bg:#0b1020; --panel:#131a33; --line:#232c55; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --bad:#ff6b6b; --ok:#3fd08a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:1200px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns: 1fr 380px; }
+  .card { background:var(--panel); border-radius:16px; padding:18px; }
+  h1 { margin:0 0 4px; font-size:26px; } h2 { margin:0 0 12px; font-size:17px; color:var(--mut); font-weight:600; }
+  .status { display:flex; gap:28px; flex-wrap:wrap; align-items:baseline; }
+  .big { font-size:42px; font-weight:800; }
+  .mut { color:var(--mut); }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button { font:inherit; font-weight:700; padding:14px 20px; border-radius:12px; border:0; cursor:pointer; background:#283166; color:var(--fg); }
+  button.main { background:var(--acc); color:#1a1300; font-size:20px; padding:16px 28px; }
+  button.danger { background:transparent; border:2px solid var(--bad); color:var(--bad); }
+  button:disabled { opacity:.4; cursor:default; }
+  label { display:grid; gap:6px; color:var(--mut); font-size:14px; }
+  select { font:inherit; padding:10px; border-radius:10px; background:#0f1530; color:var(--fg); border:2px solid var(--line); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  #list { max-height:60vh; overflow:auto; display:grid; gap:4px; margin-top:10px; }
+  .pl { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:8px; background:#0f1530; }
+  .pl .dot { width:9px; height:9px; border-radius:50%; background:var(--ok); flex:none; }
+  .pl.off .dot { background:#4a5384; } .pl.off .nm { color:var(--mut); }
+  .pl .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pl button { padding:4px 10px; font-size:14px; background:transparent; color:var(--bad); }
+  input[type=search] { width:100%; font:inherit; padding:10px; border-radius:10px; background:#0f1530; color:var(--fg); border:2px solid var(--line); }
+  #lead { display:grid; gap:4px; }
+  .lr { display:flex; gap:10px; } .lr b { width:26px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
+  #conn { position:fixed; top:0; left:0; right:0; text-align:center; background:var(--bad); padding:6px; display:none; }
+  a { color:var(--acc); }
+  .hint { font-size:13px; color:var(--mut); margin-top:10px; }
+</style>
+</head>
+<body>
+<div id="conn">Нет связи с сервером…</div>
+<div class="wrap">
+  <div style="display:grid;gap:16px;align-content:start">
+    <div class="card">
+      <h1>Кто громче? — пульт ведущего</h1>
+      <div class="status">
+        <div><div class="mut">Сейчас</div><div class="big" id="phase">—</div></div>
+        <div><div class="mut">Игроков в сети</div><div class="big" id="online">0</div></div>
+        <div><div class="mut">Раунд</div><div class="big" id="round">0</div></div>
+        <div><div class="mut">Время</div><div class="big" id="timer">—</div></div>
+      </div>
+      <div class="btns">
+        <button class="main" id="bStart">▶ Старт раунда</button>
+        <button id="bStop">■ Завершить раунд</button>
+        <button id="bLobby">↩ Показать QR (лобби)</button>
+        <button id="bView">Вид: эквалайзер</button>
+      </div>
+      <p class="hint">Экран для телевизора: <a id="screenLink" target="_blank">открыть в новом окне</a> → перетащите окно на телевизор → нажмите F (полный экран).
+        На экране тоже работают клавиши: Пробел — старт/стоп, V — вид.</p>
+    </div>
+
+    <div class="card">
+      <h2>Настройки раунда</h2>
+      <div class="grid2">
+        <label>Сколько кричать до финиша (на полной громкости)
+          <select id="sTarget"><option value="5">5 секунд — быстро</option><option value="8">8 секунд — обычно</option>
+            <option value="12">12 секунд</option><option value="18">18 секунд — долго</option></select></label>
+        <label>Лимит времени раунда
+          <select id="sLimit"><option value="30">30 секунд</option><option value="45">45 секунд</option><option value="60">1 минута</option>
+            <option value="90">1,5 минуты</option><option value="120">2 минуты</option></select></label>
+        <label>Раунд заканчивается, когда финишировали
+          <select id="sWin"><option value="1">1 игрок</option><option value="3">3 игрока</option><option value="5">5 игроков</option>
+            <option value="10">10 игроков</option></select></label>
+        <label>Чувствительность микрофонов
+          <select id="sSens"><option value="low">Низкая — зал очень шумный</option><option value="normal">Обычная</option>
+            <option value="high">Высокая — зал тихий</option></select></label>
+      </div>
+      <p class="hint">Настройки применяются со следующего раунда. Если все доходят до финиша слишком быстро — увеличьте время или снизьте чувствительность.</p>
+    </div>
+
+    <div class="card">
+      <h2>Лидеры</h2>
+      <div id="lead"><span class="mut">Появятся во время раунда</span></div>
+    </div>
+  </div>
+
+  <div class="card" style="align-self:start">
+    <h2>Игроки (<span id="cnt">0</span>)</h2>
+    <input type="search" id="q" placeholder="Найти имя…">
+    <div id="list"></div>
+    <div class="btns"><button class="danger" id="bClear">Удалить всех игроков</button></div>
+    <p class="hint">✕ убирает игрока с экрана (например, за неприличное имя). «Удалить всех» — после репетиции, перед началом мероприятия.</p>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = (s) => document.getElementById(s);
+let key = new URLSearchParams(location.search).get('key') || sessionStorage.getItem('kg_key') || '';
+if (!key) key = (prompt('Ключ ведущего') || '').trim();
+$('screenLink').href = '/screen?key=' + encodeURIComponent(key);
+
+let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map(), elBase = 0, elAt = 0, scores = [];
+const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { tries = 0; $('conn').style.display = 'none'; ws.send(JSON.stringify({ t: 'hello', role: 'host', key })); };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } on(m); };
+  ws.onclose = (e) => {
+    $('conn').style.display = 'block';
+    if (e.code === 4003) { $('conn').textContent = 'Неверный ключ ведущего. Откройте ссылку из консоли сервера.'; sessionStorage.removeItem('kg_key'); return; }
+    tries++; setTimeout(connect, Math.min(5000, 500 * tries));
+  };
+}
+function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ t: 'cmd', c }, extra))); }
+
+function on(m) {
+  if (m.t === 'welcome') sessionStorage.setItem('kg_key', key);
+  if (m.t === 'state') {
+    st = m;
+    if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
+    $('phase').textContent = PH[m.phase] || m.phase;
+    $('round').textContent = m.round;
+    $('bStart').disabled = m.phase === 'race' || m.phase === 'countdown';
+    $('bStop').disabled = m.phase !== 'race';
+    $('bClear').disabled = m.phase === 'race' || m.phase === 'countdown';
+    $('bView').textContent = 'Вид: ' + (m.view === 'grid' ? 'сетка с именами' : 'эквалайзер');
+    const cfg = m.pending || m.settings;
+    $('sTarget').value = cfg.target; $('sLimit').value = cfg.limit;
+    $('sWin').value = cfg.winners; $('sSens').value = cfg.sens;
+    if (m.phase === 'lobby' || m.phase === 'countdown') $('lead').innerHTML = '<span class="mut">Появятся во время раунда</span>';
+  }
+  if (m.t === 'roster') {
+    roster = []; names.clear();
+    for (let i = 0; i < m.p.length; i += 3) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2] }); names.set(m.p[i], m.p[i + 1]); }
+    $('online').textContent = m.online; $('cnt').textContent = m.total;
+    drawList();
+  }
+  if (m.t === 'sc') {
+    elBase = m.el; elAt = performance.now();
+    const a = m.p, r = [];
+    for (let i = 0; i < a.length; i += 3) r.push([a[i], a[i + 1], a[i + 2]]);
+    r.sort((x, y) => (x[2] && y[2]) ? x[2] - y[2] : (x[2] ? -1 : y[2] ? 1 : y[1] - x[1]));
+    lead(r.slice(0, 10).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1) + ' с' : Math.floor(x[1] / 10) + '%']));
+  }
+  if (m.t === 'results') lead(m.top.map((r) => [r[1], r[3] ? (r[3] / 1000).toFixed(1) + ' с' : Math.floor(r[2] / 10) + '%']));
+}
+function lead(rows) {
+  const box = $('lead'); box.textContent = '';
+  rows.forEach(([n, v], i) => {
+    const d = document.createElement('div'); d.className = 'lr';
+    const b = document.createElement('b'); b.textContent = i + 1;
+    const s1 = document.createElement('span'); s1.textContent = n;
+    const s2 = document.createElement('span'); s2.textContent = v;
+    d.append(b, s1, s2); box.append(d);
+  });
+}
+function drawList() {
+  const q = $('q').value.trim().toLowerCase();
+  const box = $('list'); box.textContent = '';
+  roster.slice().reverse().filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, 400).forEach((p) => {
+    const d = document.createElement('div'); d.className = 'pl' + (p.on ? '' : ' off');
+    const dot = document.createElement('span'); dot.className = 'dot';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.name;
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Удалить из игры';
+    x.onclick = () => { if (confirm('Удалить «' + p.name + '» из игры?')) cmd('kick', { idx: p.idx }); };
+    d.append(dot, nm, x); box.append(d);
+  });
+}
+$('q').oninput = drawList;
+$('bStart').onclick = () => cmd('start');
+$('bStop').onclick = () => cmd('stop');
+$('bLobby').onclick = () => cmd('lobby');
+$('bView').onclick = () => cmd('view', { v: st.view === 'grid' ? 'eq' : 'grid' });
+$('bClear').onclick = () => { if (confirm('Удалить всех игроков? Им придётся заново сканировать QR-код.')) cmd('clear'); };
+for (const id of ['sTarget', 'sLimit', 'sWin', 'sSens']) $(id).onchange = () => cmd('settings', {
+  s: { target: $('sTarget').value, limit: $('sLimit').value, winners: $('sWin').value, sens: $('sSens').value } });
+setInterval(() => {
+  if (st.phase === 'race') {
+    const s = Math.max(0, Math.ceil((st.settings.limit * 1000 - (elBase + performance.now() - elAt)) / 1000));
+    $('timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  } else $('timer').textContent = '—';
+}, 200);
+connect();
+</script>
+</body>
+</html>

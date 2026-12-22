@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кто громче? — экран</title>
+<style>
+  html,body { margin:0; height:100%; background:#0b1020; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; }
+  body.idle { cursor:none; }
+  #keyBox { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:#0b1020;
+    color:#f3f5ff; font:20px system-ui,"Segoe UI",sans-serif; }
+  #keyBox form { display:grid; gap:14px; width:340px; text-align:center; }
+  #keyBox input, #keyBox button { font:inherit; padding:12px; border-radius:10px; border:2px solid #2a3360; background:#131a33; color:#f3f5ff; }
+  #keyBox button { background:#ffcf3f; color:#1a1300; border:0; font-weight:700; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="keyBox"><form id="keyForm"><div>Ключ ведущего</div><input id="keyIn" autocomplete="off"><button>Открыть экран</button><div id="keyErr" style="color:#ff6b6b"></div></form></div>
+<script src="/vendor/qrcode.js"></script>
+<script>
+'use strict';
+const W = 1920, H = 1080;
+const C = { bg: '#0b1020', panel: '#131a33', line: '#232c55', fg: '#f3f5ff', mut: '#8e97bd',
+  gold: '#ffcf3f', cyan: '#3fd0ff', orange: '#ff7a1a', silver: '#cfd6ea', bronze: '#d9925b' };
+const MEDAL = [C.gold, C.silver, C.bronze];
+const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const f = (px, w) => `${w || 600} ${px}px ${FONT}`;
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let dpr = 1, sc = 1, ox = 0, oy = 0;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  sc = Math.min(innerWidth / W, innerHeight / H);
+  ox = (innerWidth - W * sc) / 2; oy = (innerHeight - H * sc) / 2;
+}
+addEventListener('resize', resize); resize();
+
+// ---------- данные ----------
+let key = new URLSearchParams(location.search).get('key') || sessionStorage.getItem('kg_key') || '';
+let st = { phase: 'lobby', round: 0, view: 'eq', settings: { target: 8, limit: 60, winners: 3 } };
+const P = new Map();          // idx -> игрок
+let order = [];               // в порядке входа
+let ranked = [];              // по местам
+let online = 0, total = 0, finCount = 0, elBase = 0, elAt = 0, cdEnd = 0, phaseAt = 0;
+let lbOrder = [], lbAt = 0, lbFin = 0;
+let results = null, joinUrl = '', qrImg = null, connected = false, firstRoster = true, cloud = null;
+
+function setRoster(m) {
+  const seen = new Set(), now = performance.now();
+  const flat = m.p;
+  order = [];
+  for (let i = 0; i < flat.length; i += 3) {
+    const idx = flat[i];
+    let p = P.get(idx);
+    if (!p) { p = { idx, v: 0, d: 0, fin: 0, ly: null, w100: 0, born: firstRoster ? -1e9 : now }; P.set(idx, p); }
+    if (p.name !== flat[i + 1]) { p.name = flat[i + 1]; p.w100 = 0; }
+    p.on = flat[i + 2];
+    seen.add(idx); order.push(p);
+  }
+  for (const k of [...P.keys()]) if (!seen.has(k)) P.delete(k);
+  firstRoster = false;
+  online = m.online; total = m.total;
+  cloud = null;
+  rank();
+}
+function rank() {
+  ranked = order.slice().sort((a, b) =>
+    (a.fin && b.fin) ? a.fin - b.fin : (a.fin ? -1 : b.fin ? 1 : (b.v - a.v) || (a.idx - b.idx)));
+  ranked.forEach((p, i) => { p.rank = i + 1; });
+}
+function resetScores() { for (const p of P.values()) { p.v = 0; p.d = 0; p.fin = 0; p.ly = null; } finCount = 0; rank(); lbOrder = []; }
+// таблица лидеров пересобирается не чаще двух раз в секунду, иначе строки постоянно скачут
+function updateLeaders(force) {
+  const now = performance.now();
+  if (force || now - lbAt > 500 || finCount !== lbFin) { lbOrder = ranked.slice(0, 10); lbAt = now; lbFin = finCount; }
+}
+
+function onMsg(m) {
+  switch (m.t) {
+    case 'welcome':
+      joinUrl = m.joinUrl || (location.origin + '/');
+      makeQr();
+      sessionStorage.setItem('kg_key', key);
+      document.getElementById('keyBox').style.display = 'none';
+      break;
+    case 'denied':
+      sessionStorage.removeItem('kg_key'); key = '';
+      askKey('Неверный ключ');
+      break;
+    case 'state': {
+      const prev = st.phase;
+      st = m;
+      if (prev !== m.phase) phaseAt = performance.now();
+      if (m.phase === 'lobby' || m.phase === 'countdown') { if (prev !== m.phase) resetScores(); results = null; }
+      if (m.phase === 'countdown') cdEnd = performance.now() + (m.cd || 0);
+      if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
+      break;
+    }
+    case 'roster': setRoster(m); break;
+    case 'sc': {
+      const a = m.p;
+      for (let i = 0; i < a.length; i += 3) {
+        const p = P.get(a[i]);
+        if (p) { p.v = a[i + 1] / 10; p.fin = a[i + 2]; }
+      }
+      finCount = m.fin; elBase = m.el; elAt = performance.now();
+      rank(); updateLeaders();
+      break;
+    }
+    case 'results': results = m; break;
+  }
+}
+
+// ---------- связь ----------
+let ws = null, tries = 0;
+function connect() {
+  if (!key) return askKey('');
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { tries = 0; connected = true; ws.send(JSON.stringify({ t: 'hello', role: 'screen', key })); };
+  ws.onmessage = (e) => { try { onMsg(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.onclose = (e) => {
+    connected = false; ws = null;
+    if (e.code === 4003) return;
+    tries++; setTimeout(connect, Math.min(5000, 500 * tries));
+  };
+}
+function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ t: 'cmd', c }, extra))); }
+function askKey(err) {
+  document.getElementById('keyBox').style.display = 'flex';
+  document.getElementById('keyErr').textContent = err;
+  document.getElementById('keyIn').focus();
+}
+document.getElementById('keyForm').onsubmit = (e) => {
+  e.preventDefault();
+  key = document.getElementById('keyIn').value.trim();
+  if (key) connect();
+};
+
+// ---------- QR ----------
+function makeQr() {
+  try {
+    const q = qrcode(0, 'M'); q.addData(joinUrl); q.make();
+    const n = q.getModuleCount(), c = document.createElement('canvas');
+    c.width = c.height = n + 8;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, n + 8, n + 8); g.fillStyle = '#0b1020';
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(k + 4, r + 4, 1, 1);
+    qrImg = c;
+  } catch (e) { console.error(e); }
+}
+
+// ---------- рисование ----------
+const fitCache = new Map();
+function fit(text, maxW) {
+  const k = ctx.font + '|' + maxW + '|' + text;
+  let r = fitCache.get(k);
+  if (r !== undefined) return r;
+  r = text;
+  if (ctx.measureText(r).width > maxW) {
+    while (r.length > 1 && ctx.measureText(r + '…').width > maxW) r = r.slice(0, -1);
+    r += '…';
+  }
+  if (fitCache.size > 5000) fitCache.clear();
+  fitCache.set(k, r);
+  return r;
+}
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function text(s, x, y, font, color, align) {
+  ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(s, x, y);
+}
+function mmss(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function sec(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' с'; }
+function shortUrl(u) { return u.replace(/^https?:\/\//, '').replace(/\/$/, ''); }
+
+function header(title) {
+  text(title, 60, 92, f(56, 800), C.fg);
+}
+
+// --- лобби ---
+function layoutCloud(x0, y0, w, h) {
+  ctx.font = f(100, 600);
+  for (const p of order) if (!p.w100) p.w100 = ctx.measureText(p.name).width;
+  for (let fs = 34; fs >= 10; fs--) {
+    const padX = fs * 0.5, gap = fs * 0.4, rowH = fs * 1.55, rows = [[]];
+    let x = 0, rowW = [0];
+    for (const p of order) {
+      const cw = p.w100 * fs / 100 + padX * 2;
+      if (x > 0 && x + cw > w) { rows.push([]); rowW.push(0); x = 0; }
+      rows[rows.length - 1].push([p, cw]);
+      x += cw + gap; rowW[rows.length - 1] = x - gap;
+    }
+    const totalH = rows.length * rowH + (rows.length - 1) * gap;
+    if (totalH <= h || fs === 10) {
+      const items = [];
+      rows.forEach((row, r) => {
+        let cx = x0 + (w - rowW[r]) / 2;
+        const cy = y0 + r * (rowH + gap);
+        for (const [p, cw] of row) { items.push({ p, x: cx, y: cy, w: cw, h: rowH }); cx += cw + gap; }
+      });
+      return { fs, items };
+    }
+  }
+}
+function drawLobby(now) {
+  header('КТО ГРОМЧЕ?');
+  text('Кричите в телефон — чья полоска первой дойдёт до финиша, тот победил', 60, 136, f(26, 500), C.mut);
+  // QR
+  rr(60, 170, 620, 850, 28); ctx.fillStyle = C.panel; ctx.fill();
+  if (qrImg) {
+    ctx.imageSmoothingEnabled = false;
+    rr(100, 210, 540, 540, 18); ctx.save(); ctx.clip(); ctx.drawImage(qrImg, 100, 210, 540, 540); ctx.restore();
+    ctx.imageSmoothingEnabled = true;
+  }
+  text('Наведите камеру телефона', 370, 810, f(32, 600), C.fg, 'center');
+  ctx.font = f(34, 700);
+  text(fit(shortUrl(joinUrl || ''), 560), 370, 862, f(34, 700), C.gold, 'center');
+  text('введите имя и разрешите микрофон', 370, 912, f(26, 500), C.mut, 'center');
+  text('Пробел — старт · V — вид · F — полный экран', 370, 990, f(18, 500), '#4a5384', 'center');
+  // счётчик
+  text('Игроков в игре', 740, 205, f(30, 500), C.mut);
+  text(String(online), 740, 330, f(130, 800), C.fg);
+  ctx.font = f(130, 800);
+  const nw = ctx.measureText(String(online)).width;
+  if (total > online) text('+' + (total - online) + ' не в сети', 760 + nw, 320, f(28, 500), C.mut);
+  // облако имён
+  const cx0 = 740, cy0 = 370, cw = 1120, ch = 650;
+  if (!order.length) {
+    text('Ждём первых участников…', cx0 + cw / 2, cy0 + ch / 2, f(40, 500), '#4a5384', 'center');
+    return;
+  }
+  if (!cloud) cloud = layoutCloud(cx0, cy0, cw, ch);
+  const { fs, items } = cloud;
+  ctx.font = f(fs, 600);
+  ctx.textAlign = 'center';
+  for (const it of items) {
+    const age = (now - it.p.born) / 2500;
+    const fresh = age < 1 ? 1 - age : 0;
+    ctx.globalAlpha = it.p.on ? 1 : 0.35;
+    rr(it.x, it.y, it.w, it.h, it.h / 2);
+    ctx.fillStyle = fresh ? `rgba(255,207,63,${0.25 + 0.75 * fresh})` : '#1d2550';
+    ctx.fill();
+    ctx.fillStyle = fresh > 0.4 ? '#1a1300' : C.fg;
+    ctx.fillText(it.p.name, it.x + it.w / 2, it.y + it.h * 0.68);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// --- гонка ---
+const EQ = { x0: 60, x1: 1440, top: 210, bot: 1010 };
+let barGrad = null;
+function drawRace(now, dt) {
+  const el = st.phase === 'race' ? elBase + (now - elAt) : 0;
+  header(st.phase === 'race' ? 'КРИЧИТЕ В ТЕЛЕФОН!' : 'ПРИГОТОВИЛИСЬ…');
+  text(st.phase === 'race' ? mmss(st.settings.limit * 1000 - el) : mmss(st.settings.limit * 1000), 1860, 96, f(64, 800), C.fg, 'right');
+  text(`игроков ${order.length} · финишировали ${finCount} из ${Math.min(st.settings.winners, order.length || 1)}`,
+    60, 140, f(26, 500), C.mut);
+
+  // плавность
+  const k = Math.min(1, dt * 12);
+  for (const p of order) p.d += (p.v - p.d) * k;
+
+  if (st.view === 'grid') drawGrid(now); else drawEq(now);
+  drawLeaders(now, dt);
+}
+function drawEq(now) {
+  const { x0, x1, top, bot } = EQ, h = bot - top, n = order.length || 1;
+  let slot = (x1 - x0) / n;
+  let left = x0;
+  if (slot > 64) { slot = 64; left = x0 + ((x1 - x0) - slot * n) / 2; }
+  const bw = Math.max(1, slot > 4 ? slot * 0.78 : slot - 0.6);
+  // шкала
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const y = bot - h * i / 4;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    text(25 * i + '%', x0 - 8, y + 6, f(16, 500), '#4a5384', 'right');
+  }
+  ctx.beginPath(); ctx.moveTo(x0, bot + 0.5); ctx.lineTo(x1, bot + 0.5); ctx.strokeStyle = '#2f3970'; ctx.stroke();
+  // финиш
+  ctx.setLineDash([14, 10]); ctx.lineWidth = 3; ctx.strokeStyle = C.gold;
+  ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x1, top); ctx.stroke(); ctx.setLineDash([]);
+  text('ФИНИШ', x0, top - 14, f(22, 800), C.gold);
+  // полосы
+  if (!barGrad) {
+    barGrad = ctx.createLinearGradient(0, bot, 0, top);
+    barGrad.addColorStop(0, '#2b7cff'); barGrad.addColorStop(0.45, C.cyan);
+    barGrad.addColorStop(0.8, C.orange); barGrad.addColorStop(1, C.gold);
+  }
+  ctx.fillStyle = barGrad;
+  order.forEach((p, i) => {
+    const bh = Math.max(2, h * Math.min(100, p.d) / 100);
+    ctx.globalAlpha = p.on ? 1 : 0.4;
+    ctx.fillRect(left + i * slot + (slot - bw) / 2, bot - bh, bw, bh);
+  });
+  ctx.globalAlpha = 1;
+  // финишировавшие и тройка лидеров
+  ranked.slice(0, Math.max(3, Math.min(ranked.length, finCount))).forEach((p) => {
+    if (p.d < 1 && !p.fin) return;
+    const i = order.indexOf(p);
+    const cx = left + i * slot + slot / 2;
+    const bh = h * Math.min(100, p.d) / 100;
+    if (p.fin) {
+      ctx.fillStyle = 'rgba(255,207,63,.35)';
+      ctx.fillRect(cx - Math.max(bw, 6) / 2 - 3, bot - bh, Math.max(bw, 6) + 6, bh);
+      ctx.fillStyle = '#fff2c0';
+      ctx.fillRect(cx - Math.max(bw, 3) / 2, bot - bh, Math.max(bw, 3), bh);
+    }
+    if (p.rank <= 3) {
+      const y = bot - bh - 26;
+      ctx.beginPath(); ctx.arc(cx, y, 18, 0, Math.PI * 2); ctx.fillStyle = MEDAL[p.rank - 1]; ctx.fill();
+      text(String(p.rank), cx, y + 7, f(20, 800), '#1a1300', 'center');
+    }
+  });
+}
+function drawGrid(now) {
+  const x0 = 60, y0 = 170, w = 1380, h = 840, n = order.length || 1;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n * (w / h) / 1.8)));
+  const rows = Math.ceil(n / cols);
+  const tw = w / cols, th = Math.min(120, h / rows), g = Math.max(2, Math.min(6, tw * 0.06));
+  const fs = Math.max(9, Math.min(30, th * 0.36, tw * 0.17));
+  ctx.font = f(fs, 600); ctx.textAlign = 'center';
+  order.forEach((p, i) => {
+    const x = x0 + (i % cols) * tw, y = y0 + Math.floor(i / cols) * th;
+    const ww = tw - g, hh = th - g;
+    ctx.globalAlpha = p.on ? 1 : 0.4;
+    ctx.fillStyle = C.panel; ctx.fillRect(x, y, ww, hh);
+    const pr = Math.min(100, p.d) / 100;
+    ctx.fillStyle = p.fin ? C.gold : (pr > 0.75 ? C.orange : pr > 0.4 ? C.cyan : '#2b7cff');
+    ctx.fillRect(x, y, ww * pr, hh);
+    ctx.fillStyle = p.fin || pr > 0.55 ? '#1a1300' : C.fg;
+    const label = p.fin ? p.rank + '. ' + p.name : p.name;
+    ctx.fillText(fit(label, ww - 6), x + ww / 2, y + hh / 2 + fs * 0.36);
+  });
+  ctx.globalAlpha = 1;
+}
+function drawLeaders(now, dt) {
+  const x = 1480, w = 380;
+  text('ЛИДЕРЫ', x, 205, f(28, 800), C.mut);
+  if (!lbOrder.length && ranked.length) updateLeaders(true);
+  const top = lbOrder, rowH = 78, y0 = 230;
+  const k = Math.min(1, dt * 14);
+  top.forEach((p, i) => {
+    const ty = y0 + i * rowH;
+    p.ly = p.ly == null ? ty : p.ly + (ty - p.ly) * k;
+    if (Math.abs(p.ly - ty) < 0.5) p.ly = ty;
+    const y = p.ly;
+    rr(x, y, w, rowH - 10, 14); ctx.fillStyle = C.panel; ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 32, y + 34, 21, 0, Math.PI * 2);
+    ctx.fillStyle = i < 3 ? MEDAL[i] : '#283166'; ctx.fill();
+    text(String(i + 1), x + 32, y + 42, f(22, 800), i < 3 ? '#1a1300' : C.fg, 'center');
+    ctx.font = f(26, 700);
+    text(fit(p.name, w - 160), x + 66, y + 36, f(26, 700), C.fg);
+    const right = p.fin ? sec(p.fin) : Math.floor(Math.min(100, p.d)) + '%';
+    text(right, x + w - 16, y + 36, f(24, 700), p.fin ? C.gold : C.mut, 'right');
+    rr(x + 66, y + 48, w - 82, 8, 4); ctx.fillStyle = '#232c55'; ctx.fill();
+    rr(x + 66, y + 48, Math.max(8, (w - 82) * Math.min(100, p.d) / 100), 8, 4);
+    ctx.fillStyle = p.fin ? C.gold : C.cyan; ctx.fill();
+  });
+  if (!top.length) text('пока никого', x, 260, f(24, 500), '#4a5384');
+}
+
+function drawCountdown(now) {
+  const left = cdEnd - now;
+  const n = Math.max(1, Math.ceil(left / 1000));
+  const t = 1 - ((left / 1000) % 1 + 1) % 1;
+  ctx.fillStyle = 'rgba(11,16,32,.72)'; ctx.fillRect(0, 0, W, H);
+  const s = 1.25 - 0.25 * Math.min(1, t * 3);
+  ctx.save(); ctx.translate(W / 2, H / 2 + 40); ctx.scale(s, s);
+  text(String(n), 0, 130, f(380, 900), C.gold, 'center');
+  ctx.restore();
+  text('Поднесите телефоны ко рту!', W / 2, 250, f(52, 700), C.fg, 'center');
+}
+
+// --- итоги ---
+function drawResults(now) {
+  if (!results) { header('ИТОГИ'); return; }
+  header('ПОБЕДИТЕЛИ РАУНДА ' + st.round);
+  text(`участников: ${results.n}`, 60, 140, f(26, 500), C.mut);
+  const top = results.top;
+  const val = (r) => r[3] ? sec(r[3]) : Math.floor(r[2] / 10) + '%';
+  const base = 980, cols = [[1, 400, 290], [0, 770, 400], [2, 1140, 220]];  // [место, центр x, высота]
+  const t = Math.min(1, (now - phaseAt) / 900);
+  const e = 1 - Math.pow(1 - t, 3);
+  for (const [i, cx, hgt] of cols) {
+    const r = top[i]; if (!r) continue;
+    const hh = hgt * e, bw = 340;
+    rr(cx - bw / 2, base - hh, bw, hh + 20, 18); ctx.fillStyle = MEDAL[i]; ctx.fill();
+    text(String(i + 1), cx, base - hh + Math.min(hh - 10, 120), f(110, 900), 'rgba(26,19,0,.55)', 'center');
+    ctx.globalAlpha = e;
+    ctx.font = f(i === 0 ? 52 : 42, 800);
+    text(fit(r[1], 380), cx, base - hh - 70, ctx.font, C.fg, 'center');
+    text(val(r), cx, base - hh - 24, f(32, 700), MEDAL[i], 'center');
+    ctx.globalAlpha = 1;
+  }
+  // 4–10
+  const x = 1500;
+  if (top.length > 3) text('Места 4–10', 1440, 230, f(26, 700), C.mut);
+  top.slice(3).forEach((r, k) => {
+    const y = 300 + k * 84;
+    text(String(k + 4), x - 60, y, f(30, 800), C.mut);
+    ctx.font = f(30, 700);
+    text(fit(r[1], 220), x - 14, y, ctx.font, C.fg);
+    text(val(r), 1860, y, f(26, 600), C.mut, 'right');
+  });
+  text('Пробел — следующий раунд', W / 2, 1060, f(20, 500), '#4a5384', 'center');
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+  ctx.textBaseline = 'alphabetic';
+  if (st.phase === 'lobby') drawLobby(now);
+  else if (st.phase === 'results') drawResults(now);
+  else { drawRace(now, dt); if (st.phase === 'countdown') drawCountdown(now); }
+  if (!connected) {
+    rr(W / 2 - 260, 20, 520, 56, 28); ctx.fillStyle = '#ff6b6b'; ctx.fill();
+    text('Нет связи с сервером…', W / 2, 58, f(26, 700), '#fff', 'center');
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- клавиши ----------
+addEventListener('keydown', (e) => {
+  if (document.getElementById('keyBox').style.display === 'flex') return;
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); cmd('next'); }
+  else if (e.code === 'KeyV') cmd('view', { v: st.view === 'grid' ? 'eq' : 'grid' });
+  else if (e.code === 'KeyF') toggleFs();
+});
+function toggleFs() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+cv.addEventListener('dblclick', toggleFs);
+let idleT = 0;
+addEventListener('mousemove', () => {
+  document.body.classList.remove('idle'); clearTimeout(idleT);
+  idleT = setTimeout(() => document.body.classList.add('idle'), 2000);
+});
+
+connect();
+</script>
+</body>
+</html>
