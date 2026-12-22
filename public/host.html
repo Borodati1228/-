@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Новогодний крик — пульт</title>
 <style>
@@ -36,6 +37,27 @@
   .seg button { font:inherit; padding:9px 14px; border-radius:10px; border:2px solid var(--line); background:#0f1530; color:var(--fg); cursor:pointer; }
   .seg button.on { border-color:var(--acc); background:rgba(255,207,63,.12); color:var(--acc); font-weight:700; }
   #pend { display:none; color:var(--acc); font-size:14px; }
+  .pill.warn { background:rgba(255,207,63,.15); color:var(--acc); }
+  .note { color:var(--acc); font-size:14px; margin-top:6px; display:none; }
+  #logoPrev { max-width:220px; max-height:90px; display:none; background:#0f1530; border-radius:8px; padding:6px; }
+  .lr .code { color:var(--acc); font-weight:800; letter-spacing:2px; margin-left:auto; }
+  .lr .code + span { margin-left:12px !important; }
+  #prizes { display:grid; gap:4px; max-height:260px; overflow:auto; }
+  #loud { margin-top:10px; color:var(--acc); font-size:15px; }
+  .games { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin-bottom:16px; }
+  .games button { font:inherit; font-size:14px; font-weight:700; padding:10px 4px; border-radius:12px; border:2px solid var(--line);
+    background:#0f1530; color:var(--fg); cursor:pointer; display:grid; gap:4px; justify-items:center; line-height:1.15; }
+  .games button span { font-size:28px; }
+  .games button.on { border-color:var(--acc); background:rgba(255,207,63,.14); color:var(--acc); }
+  .games button:disabled { opacity:.45; cursor:default; }
+  .games button.on:disabled { opacity:1; }
+  .teamsLine { font-size:15px; color:var(--mut); margin:-6px 0 12px; }
+  .teamsLine b.r { color:#ff6b7a; } .teamsLine b.g { color:#3fd08a; }
+  #wishes { display:grid; gap:4px; max-height:340px; overflow:auto; }
+  .wish { display:flex; gap:10px; align-items:flex-start; padding:7px 10px; border-radius:8px; background:#0f1530; }
+  .wish b { color:var(--acc); white-space:nowrap; } .wish span { flex:1; color:var(--fg); word-break:break-word; }
+  .wish button { padding:0 8px; font-size:16px; background:transparent; color:var(--bad); border:0; cursor:pointer; }
+  @media (max-width:1100px) { .games { grid-template-columns:repeat(3,1fr); } }
   #lead { display:grid; gap:4px; margin-top:16px; }
   .lr { display:flex; gap:10px; padding:6px 10px; background:#0f1530; border-radius:8px; }
   .lr b { width:24px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
@@ -67,12 +89,21 @@
 <div class="wrap">
   <div style="display:grid;gap:18px;align-content:start">
     <section class="card">
+      <div class="games" id="games">
+        <button data-g="shout"><span>📣</span>Новогодний крик</button>
+        <button data-g="storm"><span>🌨️</span>Снежная буря</button>
+        <button data-g="snow"><span>☃️</span>Бой снежками</button>
+        <button data-g="react"><span>⚡</span>Реакция</button>
+        <button data-g="note"><span>🎵</span>Держи ноту</button>
+        <button data-g="tree"><span>🎄</span>Общая ёлка</button>
+      </div>
       <div class="status">
         <div><div class="l">Сейчас</div><div class="v" id="phase">—</div></div>
         <div><div class="l">Игроков в сети</div><div class="v" id="online">0</div></div>
         <div><div class="l">Раунд</div><div class="v" id="round">0</div></div>
         <div><div class="l">Осталось</div><div class="v" id="timer">—</div></div>
       </div>
+      <div class="teamsLine" id="teamsLine"></div>
       <button id="bMain">▶ НАЧАТЬ РАУНД</button>
       <div class="hint" id="mainHint">Пробел на клавиатуре — то же самое</div>
       <div class="row">
@@ -82,33 +113,63 @@
       </div>
       <div id="tvTip"></div>
       <div id="lead"></div>
+      <div id="loud"></div>
+    </section>
+
+    <section class="card">
+      <h2>Призёры и коды призов</h2>
+      <div id="prizes"><div class="mut">Появятся после первого раунда. Призёр показывает код на телефоне — сверьте с этим списком.</div></div>
+      <button class="danger" id="bPrClear" style="display:none">Очистить список</button>
     </section>
 
     <section class="card">
       <h2>Настройки <span id="pend">· применятся со следующего раунда</span></h2>
       <div class="set">
-        <div><div class="name">Длина гонки <span>— сколько секунд кричать на полной громкости до финиша</span></div>
+        <div id="setTarget"><div class="name"><em id="tgName" style="font-style:normal">Длина гонки</em> <span id="tgHint">— сколько секунд кричать на полной громкости до финиша</span></div>
           <div class="seg" data-k="target"><button data-v="5">Короткая · 5 с</button><button data-v="8">Обычная · 8 с</button>
             <button data-v="12">Длинная · 12 с</button><button data-v="18">Очень длинная · 18 с</button></div></div>
-        <div><div class="name">Раунд заканчивается <span>— когда до финиша дошли</span></div>
+        <div id="setWinners"><div class="name">Раунд заканчивается <span>— когда до финиша дошли</span></div>
           <div class="seg" data-k="winners"><button data-v="1">1 игрок</button><button data-v="3">3 игрока</button>
             <button data-v="5">5 игроков</button><button data-v="10">10 игроков</button></div></div>
-        <div><div class="name">Лимит времени <span>— если до финиша никто не дошёл</span></div>
+        <div id="setLimit"><div class="name">Лимит времени <span>— если до финиша никто не дошёл</span></div>
           <div class="seg" data-k="limit"><button data-v="30">30 с</button><button data-v="45">45 с</button><button data-v="60">1 мин</button>
             <button data-v="90">1,5 мин</button><button data-v="120">2 мин</button></div></div>
-        <div><div class="name">Чувствительность микрофонов</div>
+        <div id="setSens"><div class="name">Чувствительность микрофонов</div>
           <div class="seg" data-k="sens"><button data-v="low">Низкая — зал очень шумный</button><button data-v="normal">Обычная</button>
             <button data-v="high">Высокая — зал тихий</button></div></div>
+        <div id="setMode"><div class="name">Подсчёт <span>— «громче зала» не даёт очков за общий шум, честнее для большого зала</span></div>
+          <div class="seg" data-k="mode"><button data-v="hall">Громче зала (честно)</button><button data-v="normal">Обычный</button></div></div>
+        <div><div class="name">Звук <span>— отсчёт, гонг, колокольчики, фанфары</span></div>
+          <div class="seg" data-k="sound"><button data-v="tv">На экране ТВ</button><button data-v="host">На этом ноутбуке</button>
+            <button data-v="off">Выключен</button><button id="bSnd" style="border-style:dashed">▶ Проверить звук</button></div>
+          <div class="note" id="sndNote"></div></div>
+        <div><div class="name">Логотип компании <span>— на стартовом экране и экране победителя</span></div>
+          <div class="row" style="margin-top:6px;align-items:center">
+            <img id="logoPrev" alt="">
+            <button class="sec" id="bLogo">Загрузить логотип…</button>
+            <button class="sec" id="bLogoDel" style="display:none">Убрать</button>
+            <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+          </div>
+          <div class="note" id="logoNote"></div></div>
       </div>
     </section>
+
   </div>
 
-  <aside class="card" style="align-self:start">
+  <aside style="align-self:start;display:grid;gap:18px">
+  <section class="card" id="treeCard" style="display:none">
+    <h2>Пожелания на ёлке: <span id="wcnt">0</span></h2>
+    <div id="wishes"></div>
+    <button class="danger" id="bTreeClear">Очистить ёлку</button>
+    <p class="hint">✕ — убрать игрушку с неприличным пожеланием.</p>
+  </section>
+  <section class="card">
     <h2>Игроки: <span id="cnt">0</span></h2>
     <input type="search" id="q" placeholder="Найти имя…">
     <div id="list"></div>
     <button class="danger" id="bClear">Удалить всех игроков</button>
-    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия.</p>
+    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия (сбрасывает рекорд вечера и ёлку).</p>
+  </section>
   </aside>
 </div>
 
@@ -120,15 +181,18 @@
   <div id="keyErr" style="color:var(--bad)"></div>
 </form></div>
 
+<script src="/sfx.js"></script>
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
+SFX.setEnabled(() => st.settings.sound === 'host');
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
 const fromUrl = new URLSearchParams(location.search).get('key');
 let key = fromUrl || localStorage.getItem('kg_key') || '';
 if (fromUrl) history.replaceState(null, '', location.pathname);   // ключ не остаётся в адресной строке
 
 let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map();
-let elBase = 0, elAt = 0, tvCount = 0, tvWin = null;
+let elBase = 0, elAt = 0, tvCount = 0, tvSnd = 0, tvWin = null;
 const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
 
 function askKey(err) {
@@ -163,60 +227,219 @@ function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(O
 setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"hb"}'); }, 45000);
 
 function on(m) {
-  if (m.t === 'welcome') localStorage.setItem('kg_key', key);
+  SFX.handle(m);
+  if (m.t === 'welcome') {
+    localStorage.setItem('kg_key', key);
+    // сервер мог перезапуститься и забыть логотип — загружаем его снова из памяти пульта
+    const saved = localStorage.getItem('kg_logo');
+    if (!m.logoVer && saved) fetch(saved).then((r) => r.blob()).then((b) => uploadLogo(b, true)).catch(() => {});
+    showLogo(saved);
+  }
   if (m.t === 'state') {
     st = m;
     if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
-    $('phase').textContent = PH[m.phase] || m.phase;
+    $('phase').textContent = m.game === 'tree' && m.phase === 'race' ? 'Ёлка' : m.phase === 'race' ? 'Игра' : (PH[m.phase] || m.phase);
     $('round').textContent = m.round;
     const b = $('bMain');
     b.disabled = m.phase === 'countdown';
     b.className = m.phase === 'race' ? 'stop' : '';
-    b.textContent = { lobby: '▶ НАЧАТЬ РАУНД', countdown: 'ОТСЧЁТ 3-2-1…', race: '■ ОСТАНОВИТЬ РАУНД', results: '▶ СЛЕДУЮЩИЙ РАУНД' }[m.phase];
-    $('mainHint').textContent = {
-      lobby: 'На экране QR-код. Когда все вошли — жмите. Пробел — то же самое.',
+    const tree = m.game === 'tree';
+    b.textContent = tree
+      ? { lobby: '🎄 ОТКРЫТЬ ЁЛКУ', countdown: '…', race: '■ ЗАКРЫТЬ ЁЛКУ', results: '▶ ОТКРЫТЬ ЁЛКУ СНОВА' }[m.phase]
+      : { lobby: '▶ НАЧАТЬ: ' + GN[m.game].toUpperCase(), countdown: 'ОТСЧЁТ 3-2-1…', race: '■ ОСТАНОВИТЬ РАУНД', results: '▶ ЕЩЁ РАУНД: ' + GN[m.game].toUpperCase() }[m.phase];
+    $('mainHint').textContent = tree ? {
+      lobby: 'Гости выбирают игрушку и пишут пожелание. Ёлка открыта, пока вы её не закроете.',
+      race: 'Игрушки появляются на экране. Неприличные пожелания убирайте ✕ справа.',
+      results: 'На экране готовая ёлка с салютом. Выберите следующую игру сверху.',
+    }[m.phase] || '' : {
+      lobby: 'Выберите игру сверху и жмите. Пробел — то же самое.',
       countdown: 'Идёт отсчёт на экране.',
-      race: 'Раунд закончится сам, когда финишируют игроки или кончится время.',
-      results: 'На экране победитель и пьедестал. Можно сразу следующий раунд или «Показать QR-код».',
+      race: m.game === 'react' ? 'Три попытки подряд, раунд закончится сам.' : 'Раунд закончится сам, когда кто-то победит или кончится время.',
+      results: 'На экране победитель и пьедестал. Можно ещё раунд, другую игру сверху или «Показать QR-код».',
     }[m.phase];
+    for (const gb of $('games').children) { gb.classList.toggle('on', gb.dataset.g === m.game); gb.disabled = m.phase === 'race' || m.phase === 'countdown'; }
+    const g = m.game;
+    $('setTarget').style.display = g === 'react' || g === 'tree' ? 'none' : '';
+    $('setLimit').style.display = g === 'react' || g === 'tree' ? 'none' : '';
+    $('setWinners').style.display = g === 'shout' || g === 'note' ? '' : 'none';
+    $('setSens').style.display = g === 'shout' ? '' : 'none';
+    $('setMode').style.display = g === 'shout' ? '' : 'none';
+    $('bView').style.display = g === 'shout' || g === 'note' ? '' : 'none';
+    $('tgName').textContent = g === 'snow' ? 'Сложность боя' : 'Длина гонки';
+    [...document.querySelectorAll('.seg[data-k=target] button')].forEach((btn, i) => {
+      btn.textContent = g === 'snow' ? ['Лёгкая', 'Обычная', 'Трудная', 'Очень трудная'][i] : ['Короткая · 5 с', 'Обычная · 8 с', 'Длинная · 12 с', 'Очень длинная · 18 с'][i];
+    });
+    $('tgHint').textContent = { shout: '— сколько секунд кричать на полной громкости до финиша', note: '— сколько секунд тянуть ноту ровно до финиша',
+      storm: '— чем длиннее, тем дольше трясти до снеговика', snow: '— насколько нужно перебросать соперников, чтобы победить' }[g] || '';
+    $('treeCard').style.display = g === 'tree' || TREE.size ? '' : 'none';
+    teamsLine();
     $('bQr').disabled = m.phase === 'lobby' || m.phase === 'countdown' || m.phase === 'race';
     $('bClear').disabled = m.phase === 'race' || m.phase === 'countdown';
     $('bView').textContent = 'Вид гонки: ' + (m.view === 'grid' ? 'сетка с именами' : 'полосы');
     const cfg = m.pending || m.settings;
     for (const seg of document.querySelectorAll('.seg')) {
-      for (const btn of seg.children) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
+      for (const btn of seg.children) if (btn.dataset.v) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
     }
     $('pend').style.display = m.pending ? 'inline' : 'none';
-    if (m.phase === 'lobby' || m.phase === 'countdown') $('lead').textContent = '';
+    if (m.phase === 'lobby' || m.phase === 'countdown') { $('lead').textContent = ''; $('loud').textContent = ''; }
+    tvPill();
   }
   if (m.t === 'roster') {
     roster = []; names.clear();
-    for (let i = 0; i < m.p.length; i += 3) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2] }); names.set(m.p[i], m.p[i + 1]); }
+    for (let i = 0; i < m.p.length; i += 4) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2], team: m.p[i + 3] }); names.set(m.p[i], m.p[i + 1]); }
+    teams = m.teams || [0, 0]; teamsLine();
     $('online').textContent = m.online; $('cnt').textContent = m.total;
-    tvCount = m.tv || 0;
-    $('tvState').className = 'pill ' + (tvCount ? 'ok' : 'bad');
-    $('tvState').textContent = tvCount ? '📺 Экран ТВ подключён' : 'Экран ТВ не открыт';
+    tvCount = m.tv || 0; tvSnd = m.tvSnd || 0;
+    tvPill();
     $('bTv').textContent = tvCount ? '📺 Открыть экран ещё раз' : '📺 Открыть экран для ТВ';
     if (tvCount) $('tvTip').style.display = 'none';
     drawList();
   }
-  if (m.t === 'sc') {
+  if (m.t === 'sc' && m.team) {
+    elBase = m.el; elAt = performance.now();
+    const tl = st.game === 'snow'
+      ? [['🔴 Красные', (m.thrown || [0, 0])[0] + ' бросков'], ['🟢 Зелёные', (m.thrown || [0, 0])[1] + ' бросков'], ['Линия фронта', Math.round(m.front) + '% у красных']]
+      : [['🔴 Красные', Math.floor(m.team[0]) + '%'], ['🟢 Зелёные', Math.floor(m.team[1]) + '%']];
+    lead(tl);
+  } else if (m.t === 'sc') {
     elBase = m.el; elAt = performance.now();
     const a = m.p, r = [];
     for (let i = 0; i < a.length; i += 3) r.push([a[i], a[i + 1], a[i + 2]]);
     r.sort((x, y) => (x[2] && y[2]) ? x[2] - y[2] : (x[2] ? -1 : y[2] ? 1 : y[1] - x[1]));
     lead(r.slice(0, 5).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(x[1] / 10) + '%']));
   }
-  if (m.t === 'results') lead(m.top.slice(0, 5).map((r) => [r[1], r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%']));
+  if (m.t === 'rres') lead(m.top.slice(0, 5).map((r) => [r[1], (r[2] / 1000).toFixed(3).replace('.', ',') + ' с']).concat([['Попытка ' + m.k + ' из ' + m.n, 'фальстартов: ' + m.fs]]));
+  if (m.t === 'tree') { TREE.clear(); for (const a of m.list) TREE.set(a[0], a); drawWishes(); }
+  if (m.t === 'orn') { TREE.set(m.o[0], m.o); drawWishes(); SFX.chime(); }
+  if (m.t === 'unorn') { TREE.delete(m.id); drawWishes(); }
+  if (m.t === 'results' && m.game === 'tree') { lead([['🎄 Игрушек на ёлке', String(m.count)]]); }
+  else if (m.t === 'results') {
+    const valOf = (r) => m.game === 'react' ? (r[2] >= 1000 ? '—' : (r[2] / 1000).toFixed(3).replace('.', ',') + ' с')
+      : m.game === 'storm' ? pts(Math.round(r[2] / 10)) : m.game === 'snow' ? Math.round(r[2] / 10) + ' бросков'
+      : r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%';
+    const rows = m.top.slice(0, 5).map((r, i) => [r[1], valOf(r), i < 3 ? r[4] : '']);
+    if (m.team) rows.unshift(['🏆 Победили ' + (m.team.win ? 'Зелёные' : 'Красные'), '']);
+    lead(rows);
+    if (m.best) $('loud').textContent = '⚡ Самая быстрая реакция: ' + m.best[0] + ' — ' + (m.best[1] / 1000).toFixed(3).replace('.', ',') + ' с';
+    $('loud').textContent = m.loud ? '📣 Самый громкий крик раунда: ' + m.loud[0] + ' — ' + pts(m.loud[1]) + (m.newRecord ? ' — новый рекорд вечера!' : '') : '';
+    savePrizes(m);
+  }
 }
+const GN = { shout: 'Новогодний крик', storm: 'Снежная буря', snow: 'Бой снежками', react: 'Реакция', note: 'Держи ноту', tree: 'Общая ёлка' };
+const TREE = new Map();
+let teams = [0, 0];
+function teamsLine() {
+  const el = $('teamsLine');
+  if (st.game !== 'storm' && st.game !== 'snow') { el.textContent = ''; return; }
+  el.innerHTML = 'Команды: <b class="r">Красные ' + teams[0] + '</b> · <b class="g">Зелёные ' + teams[1] + '</b>' +
+    (Math.abs(teams[0] - teams[1]) > Math.max(5, (teams[0] + teams[1]) * 0.3) ? ' — команды неравные, но счёт идёт на одного игрока, так что всё честно' : '');
+}
+function drawWishes() {
+  const box = $('wishes'); box.textContent = '';
+  $('wcnt').textContent = TREE.size;
+  if (TREE.size) $('treeCard').style.display = '';
+  [...TREE.values()].reverse().forEach((a) => {
+    const d = document.createElement('div'); d.className = 'wish';
+    const b = document.createElement('b'); b.textContent = a[2];
+    const s = document.createElement('span'); s.textContent = a[4] || '(без пожелания)';
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Убрать с ёлки';
+    x.onclick = () => { if (confirm('Убрать игрушку «' + a[2] + '» с ёлки?')) cmd('unorn', { id: a[0] }); };
+    d.append(b, s, x); box.append(d);
+  });
+}
+$('games').onclick = (e) => { const b = e.target.closest('button'); if (b && !b.disabled) cmd('game', { g: b.dataset.g }); };
+$('bTreeClear').onclick = () => { if (confirm('Снять все игрушки с ёлки?')) cmd('cleartree'); };
+function pts(v) { const a = v % 10, b = v % 100; return v + (a === 1 && b !== 11 ? ' балл' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? ' балла' : ' баллов'); }
+function tvPill() {
+  const el = $('tvState');
+  if (!tvCount) { el.className = 'pill bad'; el.textContent = 'Экран ТВ не открыт'; }
+  else if (st.settings.sound === 'tv' && !tvSnd) { el.className = 'pill warn'; el.textContent = '📺 Экран подключён · 🔇 щёлкните мышкой по экрану ТВ, чтобы был звук'; }
+  else { el.className = 'pill ok'; el.textContent = '📺 Экран ТВ подключён' + (st.settings.sound === 'tv' ? ' · 🔊 звук есть' : ''); }
+  const n = $('sndNote');
+  n.style.display = st.settings.sound === 'host' && !SFX.ready() ? 'block' : 'none';
+  n.textContent = 'Щёлкните мышкой где-нибудь на пульте — браузер включит звук.';
+}
+setInterval(tvPill, 1000);
+
+// ---------- призёры и коды: хранятся на этом ноутбуке ----------
+function loadPrizes() { try { return JSON.parse(localStorage.getItem('kg_prizes') || '[]'); } catch { return []; } }
+function savePrizes(m) {
+  const list = loadPrizes();
+  const rows = m.top.slice(0, 3).filter((r) => r[4]).map((r, i) => ({ place: i + 1, name: r[1], code: r[4] }));
+  const key = m.round + '|' + rows.map((r) => r.code).join(',');     // тот же раунд при переподключении не дублируем
+  if (!rows.length || list.some((x) => x.key === key)) return drawPrizes();
+  list.unshift({ key, round: m.round, game: GN[m.game] || '', at: Date.now(), rows });
+  localStorage.setItem('kg_prizes', JSON.stringify(list.slice(0, 100)));
+  drawPrizes();
+}
+function drawPrizes() {
+  const list = loadPrizes(), box = $('prizes');
+  if (!list.length) return;
+  box.textContent = '';
+  for (const g of list) {
+    const h = document.createElement('div'); h.className = 'mut'; h.style.marginTop = '6px';
+    h.textContent = 'Раунд ' + g.round + (g.game ? ' · ' + g.game : ''); box.append(h);
+    for (const r of g.rows) {
+      const d = document.createElement('div'); d.className = 'lr';
+      const b = document.createElement('b'); b.textContent = ['🥇', '🥈', '🥉'][r.place - 1];
+      const s1 = document.createElement('span'); s1.textContent = r.name;
+      const s2 = document.createElement('span'); s2.className = 'code'; s2.textContent = r.code;
+      d.append(b, s1, s2); box.append(d);
+    }
+  }
+  $('bPrClear').style.display = '';
+}
+$('bPrClear').onclick = () => {
+  if (!confirm('Очистить список призёров и кодов?')) return;
+  localStorage.removeItem('kg_prizes');
+  $('prizes').innerHTML = '<div class="mut">Список пуст.</div>';
+  $('bPrClear').style.display = 'none';
+};
+drawPrizes();
+
+// ---------- логотип ----------
+function showLogo(url) {
+  $('logoPrev').style.display = url ? 'block' : 'none';
+  if (url) $('logoPrev').src = url;
+  $('bLogoDel').style.display = url ? 'inline-block' : 'none';
+  $('bLogo').textContent = url ? 'Заменить логотип…' : 'Загрузить логотип…';
+}
+function note(t) { const n = $('logoNote'); n.textContent = t; n.style.display = t ? 'block' : 'none'; }
+async function uploadLogo(file, silent) {
+  if (file.size > 1.4e6) { note('Файл больше 1,4 МБ. Уменьшите картинку и попробуйте снова.'); return; }
+  try {
+    const r = await fetch('/logo', { method: 'POST', headers: { 'x-key': key, 'content-type': file.type }, body: file });
+    if (!r.ok) throw new Error(r.status);
+    if (!silent) {
+      const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+      try { localStorage.setItem('kg_logo', url); } catch {}
+      showLogo(url);
+      note('Логотип на экране.');
+    }
+  } catch (e) { note('Не получилось загрузить логотип. Подойдут PNG, JPG, WEBP или SVG.'); }
+}
+$('bLogo').onclick = () => $('logoFile').click();
+$('logoFile').onchange = () => { const f = $('logoFile').files[0]; if (f) uploadLogo(f); $('logoFile').value = ''; };
+$('bLogoDel').onclick = async () => {
+  await fetch('/logo?clear=1', { method: 'POST', headers: { 'x-key': key } }).catch(() => {});
+  localStorage.removeItem('kg_logo'); showLogo(null); note('');
+};
+$('bSnd').onclick = (e) => {
+  e.stopPropagation();
+  if (st.settings.sound === 'host') SFX.test();
+  else if (st.settings.sound === 'tv') cmd('sfx');
+  else alert('Звук выключен. Выберите «На экране ТВ» или «На этом ноутбуке».');
+};
 function lead(rows) {
   const box = $('lead'); box.textContent = '';
-  rows.forEach(([n, v], i) => {
+  rows.forEach(([n, v, code], i) => {
     const d = document.createElement('div'); d.className = 'lr';
     const b = document.createElement('b'); b.textContent = i + 1;
     const s1 = document.createElement('span'); s1.textContent = n;
     const s2 = document.createElement('span'); s2.textContent = v;
-    d.append(b, s1, s2); box.append(d);
+    d.append(b, s1);
+    if (code) { const c = document.createElement('span'); c.className = 'code'; c.textContent = 'код ' + code; c.title = 'Код приза'; d.append(c); }
+    d.append(s2); box.append(d);
   });
 }
 function drawList() {
@@ -270,7 +493,7 @@ $('bClear').onclick = () => { if (confirm('Удалить всех игроко�
 $('q').oninput = drawList;
 for (const seg of document.querySelectorAll('.seg')) {
   seg.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || !b.dataset.v) return;
     const cfg = Object.assign({}, st.pending || st.settings, { [seg.dataset.k]: b.dataset.v });
     cmd('settings', { s: cfg });
   });
@@ -281,7 +504,7 @@ addEventListener('keydown', (e) => {
   if (!$('bMain').disabled) cmd('next');
 });
 setInterval(() => {
-  if (st.phase === 'race') {
+  if (st.phase === 'race' && st.game !== 'tree' && st.game !== 'react') {
     const s = Math.max(0, Math.ceil((st.settings.limit * 1000 - (elBase + performance.now() - elAt)) / 1000));
     $('timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   } else $('timer').textContent = '—';
