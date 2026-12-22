@@ -18,7 +18,10 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8',
 };
-const ROUTES = { '/': 'player.html', '/screen': 'screen.html', '/host': 'host.html' };
+const ROUTES = {
+  '/': 'player.html', '/tv': 'screen.html', '/pult': 'host.html', '/bots': 'bots.html',
+  '/screen': 'screen.html', '/host': 'host.html',   // старые адреса
+};
 const cache = new Map();
 
 const server = http.createServer((req, res) => {
@@ -238,8 +241,18 @@ wss.on('connection', (ws) => {
     const now = Date.now();
     if (now - sec > 1000) { sec = now; n = 0; }
     if (++n > 40) return;                       // защита от флуда
+    if (role === 'player' && buf.length < 32) {
+      const str = buf.toString();
+      if (str === 'h') return;                                   // пульс, чтобы хостинг не усыплял сервер
+      if (str.charCodeAt(0) === 115 && str.charCodeAt(1) === 124) {   // "s|раунд|счёт"
+        const a = str.split('|');
+        if (players.get(me.id) === me) onPlayerMsg(me, { t: 's', r: +a[1], v: +a[2] });
+        return;
+      }
+    }
     let m;
     try { m = JSON.parse(buf); } catch { return; }
+    if (m && m.t === 'hb') return;
     if (!m || typeof m !== 'object') return;
 
     if (!role) {
@@ -248,14 +261,17 @@ wss.on('connection', (ws) => {
         if (String(m.key || '') !== HOST_KEY) { send(ws, { t: 'denied' }); return ws.close(4003, 'key'); }
         role = m.role;
         ws.isHost = true;
+        ws.role = role;
         staff.add(ws);
+        rosterDirty = true;
         send(ws, { t: 'welcome', role, joinUrl: PUBLIC_URL });
         send(ws, stateMsg());
         send(ws, rosterMsg());
         if (S.results) send(ws, { t: 'results', ...S.results });
         return;
       }
-      // игрок
+      // игрок (боты для проверки нагрузки — тоже игроки, но только с ключом ведущего)
+      if (m.role === 'bot' && String(m.key || '') !== HOST_KEY) { send(ws, { t: 'denied' }); return ws.close(4003, 'key'); }
       role = 'player';
       let id = typeof m.id === 'string' && /^[\w-]{8,64}$/.test(m.id) ? m.id : crypto.randomBytes(12).toString('hex');
       if (banned.has(id)) { send(ws, { t: 'kicked' }); return ws.close(4001, 'kicked'); }
@@ -286,7 +302,7 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (role === 'player' && me && me.ws === ws) { me.ws = null; rosterDirty = true; }
-    staff.delete(ws);
+    if (staff.delete(ws)) rosterDirty = true;
   });
   ws.on('error', () => {});
 });
@@ -304,13 +320,15 @@ setInterval(() => {
 function rosterMsg() {
   const p = [];
   for (const q of players.values()) p.push(q.idx, q.name, q.ws ? 1 : 0);
-  return { t: 'roster', p, online: onlineCount(), total: players.size };
+  let tv = 0;
+  for (const ws of staff) if (ws.role === 'screen') tv++;
+  return { t: 'roster', p, online: onlineCount(), total: players.size, tv };
 }
 setInterval(() => {
   if (rosterDirty) { rosterDirty = false; toStaff(rosterMsg()); }
 }, 400);
 
-// 10 раз в секунду — счёт на экран, 2 раза в секунду — место каждому игроку
+// 10 раз в секунду — счёт на экран, раз в секунду — место каждому игроку
 let tick = 0;
 setInterval(() => {
   tick++;
@@ -319,7 +337,7 @@ setInterval(() => {
   const p = [];
   for (const q of players.values()) p.push(q.idx, Math.round(q.score * 10), q.fin);
   toStaff({ t: 'sc', el, p, fin: S.finishers });
-  if (tick % 5 === 0) {
+  if (tick % 10 === 0) {
     const list = ranked();
     const n = list.length;
     list.forEach((q, i) => { if (q.ws) send(q.ws, `{"t":"me","rank":${i + 1},"n":${n}}`); });
@@ -330,8 +348,9 @@ server.listen(PORT, () => {
   console.log('==============================================');
   console.log(' «Кто громче?» запущен, порт ' + PORT);
   console.log(' Телефоны:      /');
-  console.log(' Большой экран: /screen?key=' + HOST_KEY);
-  console.log(' Пульт:         /host?key=' + HOST_KEY);
+  console.log(' Пульт:         /pult   (ключ: ' + HOST_KEY + ')');
+  console.log(' Экран для ТВ:  /tv');
+  console.log(' Тест ботами:   /bots?key=' + HOST_KEY);
   if (!process.env.HOST_KEY) console.log(' (ключ случайный — задайте HOST_KEY, чтобы он не менялся)');
   console.log('==============================================');
 });

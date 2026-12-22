@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Кто громче?</title>
+<style>
+  :root { --bg:#0b1020; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --acc2:#3fd0ff; --bad:#ff6b6b; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:var(--bg); color:var(--fg);
+    font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  body { display:flex; }
+  #fill { position:fixed; left:0; right:0; bottom:0; height:0;
+    background:linear-gradient(0deg,#ff7a1a,#ffcf3f); transition:height .12s linear; z-index:0; }
+  .v { display:none; position:relative; z-index:1; flex:1; flex-direction:column; align-items:center;
+    justify-content:center; text-align:center; padding:28px 22px calc(28px + env(safe-area-inset-bottom)); gap:18px; }
+  .v.on { display:flex; }
+  h1 { font-size:38px; line-height:1.1; letter-spacing:.5px; }
+  h1 b { color:var(--acc); }
+  .mut { color:var(--mut); }
+  input { width:100%; max-width:360px; font:inherit; font-size:22px; padding:16px 18px; border-radius:14px;
+    border:2px solid #2a3360; background:#131a33; color:var(--fg); text-align:center; outline:none; }
+  input:focus { border-color:var(--acc2); }
+  button { width:100%; max-width:360px; font:inherit; font-size:22px; font-weight:700; padding:17px; border:0;
+    border-radius:14px; background:var(--acc); color:#1a1300; }
+  button:disabled { opacity:.5; }
+  .err { color:var(--bad); min-height:1.4em; }
+  .meter { width:100%; max-width:360px; height:18px; border-radius:9px; background:#1b2347; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--acc2),var(--acc)); transition:width .08s; }
+  .name { font-size:28px; font-weight:700; color:var(--acc); word-break:break-word; }
+  .big { font-size:150px; font-weight:800; line-height:1; }
+  .shout { font-size:64px; font-weight:900; line-height:1; transition:transform .08s; }
+  .pct { font-size:44px; font-weight:800; }
+  .place { font-size:22px; font-weight:600; background:rgba(11,16,32,.65); padding:6px 16px; border-radius:20px; }
+  #vRace .meter { background:rgba(11,16,32,.6); }
+  .card { background:#131a33; border-radius:18px; padding:18px 20px; max-width:380px; width:100%; }
+  ol.how { text-align:left; padding-left:22px; display:grid; gap:6px; }
+  #net { position:fixed; top:0; left:0; right:0; padding:8px; background:var(--bad); color:#fff; text-align:center;
+    font-size:15px; transform:translateY(-100%); transition:transform .2s; z-index:5; }
+  #net.on { transform:none; }
+</style>
+</head>
+<body>
+<div id="fill"></div>
+
+<section class="v on" id="vJoin">
+  <h1>Кто <b>громче?</b></h1>
+  <p class="mut">Введите имя — оно появится на большом экране</p>
+  <input id="name" maxlength="20" placeholder="Ваше имя" autocomplete="nickname" enterkeyhint="go">
+  <button id="go">Играть</button>
+  <p class="err" id="err"></p>
+  <p class="mut" style="font-size:14px">Понадобится доступ к микрофону. Звук никуда не записывается — телефон передаёт только громкость.</p>
+</section>
+
+<section class="v" id="vWait">
+  <p class="mut">Вы в игре</p>
+  <div class="name" id="wName"></div>
+  <p>Ждите старта на большом экране</p>
+  <div class="card">
+    <p style="margin-bottom:10px">Проверка микрофона — скажите что-нибудь:</p>
+    <div class="meter"><i id="wMeter"></i></div>
+  </div>
+  <p class="mut" style="font-size:15px">Не блокируйте экран и не сворачивайте страницу</p>
+</section>
+
+<section class="v" id="vCd">
+  <p style="font-size:24px">Поднесите телефон ко рту</p>
+  <div class="big" id="cdNum">3</div>
+  <p class="mut">и кричите, когда появится «КРИЧИ!»</p>
+</section>
+
+<section class="v" id="vRace">
+  <div class="shout" id="shout">КРИЧИ!</div>
+  <div class="pct" id="pct">0%</div>
+  <div class="meter"><i id="rMeter"></i></div>
+  <div class="place" id="place">&nbsp;</div>
+</section>
+
+<section class="v" id="vDone">
+  <p id="dHead" style="font-size:26px;font-weight:700">Раунд окончен</p>
+  <div class="big" id="dRank" style="font-size:120px">—</div>
+  <p id="dSub" class="mut"></p>
+  <p class="mut" style="font-size:15px">Следующий раунд запустит ведущий</p>
+</section>
+
+<section class="v" id="vMsg">
+  <h1 id="mHead"></h1>
+  <div id="mBody"></div>
+  <button id="mBtn" style="display:none">Попробовать снова</button>
+</section>
+
+<div id="net">Нет связи, переподключаемся…</div>
+
+<script>
+'use strict';
+const $ = (s) => document.getElementById(s);
+const SENS = { low: [-30, -3], normal: [-42, -8], high: [-52, -16] };   // дБ: порог тишины и «максимум»
+
+let id = localStorage.getItem('kg_id');
+if (!id || !/^[\w-]{8,64}$/.test(id)) {
+  const a = new Uint8Array(12); crypto.getRandomValues(a);
+  id = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem('kg_id', id);
+}
+$('name').value = localStorage.getItem('kg_name') || '';
+
+let ws = null, joined = false, stopped = false, tries = 0, netTimer = null;
+let st = { phase: 'lobby', round: 0, settings: { target: 8, sens: 'normal' } };
+let ac = null, an = null, fbuf = null, bbuf = null, micOn = false;
+let level = 0, shown = 0, score = 0, sent = -1, raceRound = -1, finished = false, lastT = 0, lastSend = 0;
+let cdTimer = null, wake = null;
+
+function view(v) {
+  for (const s of document.querySelectorAll('.v')) s.classList.toggle('on', s.id === v);
+  $('fill').style.height = v === 'vRace' ? Math.min(100, score) + '%' : '0';
+}
+function msg(head, html, retry) {
+  $('mHead').textContent = head;
+  $('mBody').innerHTML = html;
+  $('mBtn').style.display = retry ? '' : 'none';
+  view('vMsg');
+}
+
+// ---------- микрофон ----------
+async function startMic() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw Object.assign(new Error('insecure'), { name: 'Insecure' });
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ac = ac || new AC();
+  ac.resume();
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  await ac.resume();
+  const src = ac.createMediaStreamSource(stream);
+  an = ac.createAnalyser();
+  an.fftSize = 2048;
+  an.smoothingTimeConstant = 0;
+  fbuf = new Float32Array(an.fftSize);
+  bbuf = new Uint8Array(an.fftSize);
+  src.connect(an);
+  micOn = true;
+  stream.getAudioTracks()[0].addEventListener('ended', () => {
+    micOn = false;
+    msg('Микрофон отключился', '<p>Обновите страницу и снова разрешите доступ к микрофону.</p>');
+  });
+}
+function readLevel() {
+  if (!micOn) return 0;
+  let s = 0;
+  if (an.getFloatTimeDomainData) {
+    an.getFloatTimeDomainData(fbuf);
+    for (let i = 0; i < fbuf.length; i++) s += fbuf[i] * fbuf[i];
+    s /= fbuf.length;
+  } else {
+    an.getByteTimeDomainData(bbuf);
+    for (let i = 0; i < bbuf.length; i++) { const x = (bbuf[i] - 128) / 128; s += x * x; }
+    s /= bbuf.length;
+  }
+  const db = 10 * Math.log10(s + 1e-12);
+  const [lo, hi] = SENS[st.settings.sens] || SENS.normal;
+  return Math.min(1, Math.max(0, (db - lo) / (hi - lo)));
+}
+
+// 20 раз в секунду: громкость, набор очков, отправка
+setInterval(() => {
+  const now = performance.now();
+  const dt = Math.min(0.2, lastT ? (now - lastT) / 1000 : 0.05);
+  lastT = now;
+  level = readLevel();
+  shown = Math.max(level, shown * 0.82);
+  const racing = st.phase === 'race' && raceRound === st.round && !finished;
+  if (racing) {
+    score = Math.min(100, score + Math.pow(level, 1.6) * (100 / st.settings.target) * dt);
+    if (score >= 100) { finished = true; if (navigator.vibrate) navigator.vibrate([80, 60, 160]); }
+    if ((now - lastSend > 250 && score - sent >= 0.1) || (finished && sent < 100)) {
+      lastSend = now;
+      if (ws && ws.readyState === 1) { ws.send('s|' + raceRound + '|' + (Math.round(score * 100) / 100)); sent = score; }
+    }
+  }
+  paint();
+}, 50);
+
+function paint() {
+  const w = Math.round(shown * 100) + '%';
+  if (st.phase === 'lobby' || st.phase === 'results') $('wMeter').style.width = w;
+  if ($('vRace').classList.contains('on')) {
+    $('rMeter').style.width = w;
+    $('pct').textContent = Math.floor(score) + '%';
+    $('fill').style.height = score + '%';
+    $('shout').style.transform = 'scale(' + (1 + shown * 0.35).toFixed(3) + ')';
+    if (finished) $('shout').textContent = 'ФИНИШ!';
+  }
+}
+
+// ---------- связь ----------
+function wsSend(o) {
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; }
+  return false;
+}
+function connect() {
+  if (stopped) return;
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    tries = 0;
+    clearTimeout(netTimer); $('net').classList.remove('on');
+    wsSend({ t: 'hello', role: 'player', id, name: localStorage.getItem('kg_name') || '' });
+  };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
+  ws.onclose = () => {
+    ws = null;
+    if (stopped) return;
+    clearTimeout(netTimer);
+    netTimer = setTimeout(() => $('net').classList.add('on'), 1500);
+    tries++;
+    setTimeout(connect, Math.min(8000, 700 * tries) + Math.random() * 1500);
+  };
+  ws.onerror = () => {};
+}
+
+function onMsg(m) {
+  switch (m.t) {
+    case 'welcome':
+      joined = true;
+      $('wName').textContent = m.name;
+      break;
+    case 'state': {
+      const prev = st.phase;
+      st = m;
+      if (m.phase === 'lobby') { score = 0; sent = -1; finished = false; view('vWait'); }
+      else if (m.phase === 'countdown') countdown(m.cd);
+      else if (m.phase === 'race') {
+        if (raceRound !== m.round) { raceRound = m.round; score = 0; sent = -1; finished = false; }
+        $('shout').textContent = finished ? 'ФИНИШ!' : 'КРИЧИ!';
+        $('place').innerHTML = '&nbsp;';
+        if (prev !== 'race' && navigator.vibrate) navigator.vibrate(120);
+        view('vRace');
+      } else if (m.phase === 'results') {
+        if (!$('vDone').classList.contains('on')) {
+          $('dHead').textContent = 'Раунд окончен'; $('dRank').textContent = '…'; $('dSub').textContent = '';
+          view('vDone');
+        }
+      }
+      break;
+    }
+    case 'me':
+      $('place').textContent = 'Место ' + m.rank + ' из ' + m.n;
+      break;
+    case 'res':
+      $('dHead').textContent = m.fin ? 'Финиш за ' + (m.fin / 1000).toFixed(1).replace('.', ',') + ' с!' : 'Раунд окончен';
+      $('dRank').textContent = m.rank;
+      $('dSub').textContent = 'место из ' + m.n + (m.fin ? '' : ' · набрано ' + m.v + '%');
+      view('vDone');
+      break;
+    case 'kicked':
+      stopped = true; localStorage.removeItem('kg_name');
+      msg('Вы удалены из игры', '<p class="mut">Ведущий убрал ваше имя с экрана.</p>');
+      break;
+    case 'cleared':
+      stopped = true;
+      msg('Игра перезапущена', '<p class="mut">Ведущий начал игру заново.</p><p>Войдите ещё раз.</p>', true);
+      $('mBtn').textContent = 'Войти';
+      $('mBtn').onclick = () => location.reload();
+      break;
+    case 'dup':
+      stopped = true;
+      msg('Игра открыта в другой вкладке', '<p class="mut">Играть можно только в одной вкладке.</p>');
+      break;
+  }
+}
+
+function countdown(ms) {
+  clearInterval(cdTimer);
+  const end = performance.now() + (ms || 3000);
+  const tickCd = () => {
+    const left = Math.ceil((end - performance.now()) / 1000);
+    $('cdNum').textContent = Math.max(1, left);
+    if (left <= 0) clearInterval(cdTimer);
+  };
+  tickCd();
+  cdTimer = setInterval(tickCd, 100);
+  view('vCd');
+}
+
+// ---------- вход ----------
+async function join() {
+  const name = $('name').value.replace(/\s+/g, ' ').trim();
+  if (!name) { $('err').textContent = 'Введите имя'; $('name').focus(); return; }
+  $('err').textContent = '';
+  $('go').disabled = true;
+  localStorage.setItem('kg_name', name);
+  try {
+    await startMic();
+  } catch (e) {
+    $('go').disabled = false;
+    if (e.name === 'Insecure') {
+      msg('Нужна защищённая ссылка', '<p class="mut">Микрофон работает только по адресу https://. Откройте ссылку из QR-кода в Safari или Chrome.</p>');
+    } else if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
+      msg('Нет доступа к микрофону',
+        '<ol class="how card"><li>Нажмите «аА» или значок замка рядом с адресом.</li>' +
+        '<li>Разрешите микрофон для этого сайта.</li><li>Нажмите «Попробовать снова».</li></ol>' +
+        '<p class="mut" style="font-size:15px">Если QR-код открылся внутри Telegram или WhatsApp, откройте ссылку в Safari или Chrome.</p>', true);
+    } else {
+      msg('Микрофон не найден', '<p class="mut">' + (e.message ? 'Ошибка: ' + String(e.message).replace(/[<>&]/g, '') : '') +
+        '</p><p>Попробуйте другой браузер или телефон.</p>', true);
+    }
+    return;
+  }
+  $('wName').textContent = name;
+  view('vWait');
+  keepAwake();
+  connect();
+}
+$('go').onclick = join;
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+$('mBtn').onclick = () => { view('vJoin'); join(); };
+
+// пульс раз в 45 секунд: бесплатный хостинг усыпляет сервер, если ему 15 минут никто ничего не присылает
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('h'); }, 45000);
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (ac) ac.resume();
+    if (joined) keepAwake();
+    if (joined && !ws && !stopped) connect();
+  }
+});
+</script>
+</body>
+</html>

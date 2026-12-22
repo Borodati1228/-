@@ -1,0 +1,15 @@
+# Настройки для Render (render.com). Можно создать сервис вручную — см. README.
+services:
+  - type: web
+    name: kto-gromche
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST_KEY
+        sync: false

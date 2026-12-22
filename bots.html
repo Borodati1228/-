@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кто громче? — тест ботами</title>
+<style>
+  body { margin:0; background:#0b1020; color:#f3f5ff; font:17px/1.5 system-ui,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:620px; margin:40px auto; padding:0 20px; display:grid; gap:16px; }
+  .card { background:#131a33; border-radius:16px; padding:20px; }
+  h1 { margin:0; font-size:26px; }
+  .big { font-size:48px; font-weight:800; }
+  .mut { color:#8e97bd; }
+  label { display:flex; gap:10px; align-items:center; }
+  input { font:inherit; width:110px; padding:10px; border-radius:10px; border:2px solid #2a3360; background:#0f1530; color:#f3f5ff; }
+  button { font:inherit; font-weight:700; padding:14px 22px; border-radius:12px; border:0; background:#ffcf3f; color:#1a1300; cursor:pointer; }
+  button.stop { background:transparent; border:2px solid #ff6b6b; color:#ff6b6b; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Тест нагрузки ботами</h1>
+  <p class="mut">Каждый бот — фальшивый участник: входит в игру и «кричит», когда ведущий запускает раунд.
+    Один браузер выдерживает примерно 150–200 ботов. Для 300 откройте эту страницу в двух разных браузерах (например, Chrome и Edge).</p>
+  <div class="card row">
+    <label>Ботов: <input id="n" type="number" min="1" max="250" value="150"></label>
+    <button id="go">Запустить ботов</button>
+    <button id="stop" class="stop">Отключить</button>
+  </div>
+  <div class="card">
+    <div class="mut">В игре</div>
+    <div class="big" id="cnt">0</div>
+    <div id="st" class="mut">Боты не запущены</div>
+  </div>
+  <p class="mut" style="font-size:14px">После проверки нажмите «Отключить», а на пульте — «Удалить всех игроков», чтобы боты пропали с экрана.</p>
+</main>
+<script>
+'use strict';
+const key = new URLSearchParams(location.search).get('key') || '';
+const tag = Math.random().toString(36).slice(2, 6);
+const NAMES = ['Алексей', 'Мария', 'Дмитрий', 'Анна', 'Сергей', 'Елена', 'Иван', 'Ольга', 'Тимур', 'Айгерим', 'Нурлан', 'Динара',
+  'Ержан', 'Асель', 'Павел', 'Ксения', 'Арман', 'Жанна', 'Максим', 'Алия', 'Руслан', 'Сауле', 'Виктор', 'Гульнара'];
+const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+let bots = [], loop = null, phase = '—';
+
+function start() {
+  stop();
+  if (!key) { document.getElementById('st').textContent = 'Откройте страницу по ссылке с ключом: /bots?key=…'; return; }
+  const n = Math.max(1, Math.min(250, +document.getElementById('n').value || 150));
+  for (let i = 0; i < n; i++) setTimeout(() => bots.push(makeBot(i)), i * 20);
+  loop = setInterval(step, 100);
+}
+function makeBot(i) {
+  const b = { ws: new WebSocket(url), on: false, power: 0.35 + 0.65 * Math.pow(Math.random(), 0.7),
+    round: -1, racing: false, target: 8, score: 0, sent: 0, burst: 0, fin: false };
+  b.ws.onopen = () => {
+    b.on = true;
+    b.ws.send(JSON.stringify({ t: 'hello', role: 'bot', key, id: 'bot-' + tag + '-' + i,
+      name: 'Бот ' + NAMES[i % NAMES.length] + ' ' + (i + 1) }));
+  };
+  b.ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'denied') { document.getElementById('st').textContent = 'Неверный ключ'; stop(); return; }
+    if (m.t !== 'state') return;
+    phase = m.phase;
+    b.target = m.settings.target;
+    if (m.phase === 'race') {
+      if (b.round !== m.round) { b.round = m.round; b.score = 0; b.fin = false; }
+      b.racing = true;
+    } else b.racing = false;
+  };
+  b.ws.onclose = () => { b.on = false; };
+  return b;
+}
+let lastSend = 0;
+function step() {
+  const now = performance.now(), send = now - lastSend > 250;
+  if (send) lastSend = now;
+  let on = 0;
+  for (const b of bots) {
+    if (b.on) on++;
+    if (!b.racing || b.fin) continue;
+    if (Math.random() < 0.08) b.burst = 1 - b.burst;
+    const lv = b.burst ? 0.1 * Math.random() : Math.min(1, b.power * (0.7 + 0.4 * Math.random()));
+    b.score = Math.min(100, b.score + Math.pow(lv, 1.6) * (100 / b.target) * 0.1);
+    if (send && b.ws.readyState === 1) { b.ws.send('s|' + b.round + '|' + b.score.toFixed(2)); if (b.score >= 100) b.fin = true; }
+  }
+  document.getElementById('cnt').textContent = on;
+  document.getElementById('st').textContent = 'Сейчас в игре: ' + ({ lobby: 'лобби', countdown: 'отсчёт', race: 'гонка', results: 'итоги' }[phase] || phase);
+}
+function stop() {
+  clearInterval(loop);
+  for (const b of bots) try { b.ws.close(); } catch {}
+  bots = [];
+  document.getElementById('cnt').textContent = 0;
+}
+document.getElementById('go').onclick = start;
+document.getElementById('stop').onclick = stop;
+</script>
+</body>
+</html>
