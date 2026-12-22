@@ -2,17 +2,18 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020">
-<title>Кто громче?</title>
+<meta name="theme-color" content="#0d2a1d">
+<title>Новогодний крик</title>
 <style>
-  :root { --bg:#0b1020; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --acc2:#3fd0ff; --bad:#ff6b6b; }
+  :root { --bg:#0b2419; --fg:#fff6e0; --mut:#a9c7b5; --acc:#f4c542; --acc2:#3fd07a; --red:#d62839; --bad:#ff6b6b; }
   * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-  html,body { height:100%; background:var(--bg); color:var(--fg);
+  html,body { height:100%; background:linear-gradient(#143c2c,#06170f) fixed; background-color:var(--bg); color:var(--fg);
     font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   body { display:flex; }
   #fill { position:fixed; left:0; right:0; bottom:0; height:0;
-    background:linear-gradient(0deg,#ff7a1a,#ffcf3f); transition:height .12s linear; z-index:0; }
+    background:linear-gradient(0deg,#b31b2c,#e63946 45%,#ff8a3d 75%,#f4c542); transition:height .12s linear; z-index:0; }
   .v { display:none; position:relative; z-index:1; flex:1; flex-direction:column; align-items:center;
     justify-content:center; text-align:center; padding:28px 22px calc(28px + env(safe-area-inset-bottom)); gap:18px; }
   .v.on { display:flex; }
@@ -20,32 +21,52 @@
   h1 b { color:var(--acc); }
   .mut { color:var(--mut); }
   input { width:100%; max-width:360px; font:inherit; font-size:22px; padding:16px 18px; border-radius:14px;
-    border:2px solid #2a3360; background:#131a33; color:var(--fg); text-align:center; outline:none; }
+    border:2px solid #24543d; background:#0f3021; color:var(--fg); text-align:center; outline:none; }
   input:focus { border-color:var(--acc2); }
   button { width:100%; max-width:360px; font:inherit; font-size:22px; font-weight:700; padding:17px; border:0;
-    border-radius:14px; background:var(--acc); color:#1a1300; }
+    border-radius:14px; background:var(--red); color:#fff6e0; box-shadow:0 0 0 3px rgba(244,197,66,.6) inset; }
   button:disabled { opacity:.5; }
   .err { color:var(--bad); min-height:1.4em; }
-  .meter { width:100%; max-width:360px; height:18px; border-radius:9px; background:#1b2347; overflow:hidden; }
-  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--acc2),var(--acc)); transition:width .08s; }
+  .meter { width:100%; max-width:360px; height:18px; border-radius:9px; background:#0d3221; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,#d62839,var(--acc)); transition:width .08s; }
   .name { font-size:28px; font-weight:700; color:var(--acc); word-break:break-word; }
   .big { font-size:150px; font-weight:800; line-height:1; }
   .shout { font-size:64px; font-weight:900; line-height:1; transition:transform .08s; }
   .pct { font-size:44px; font-weight:800; }
-  .place { font-size:22px; font-weight:600; background:rgba(11,16,32,.65); padding:6px 16px; border-radius:20px; }
-  #vRace .meter { background:rgba(11,16,32,.6); }
-  .card { background:#131a33; border-radius:18px; padding:18px 20px; max-width:380px; width:100%; }
+  .place { font-size:22px; font-weight:600; background:rgba(6,23,15,.7); padding:6px 16px; border-radius:20px; }
+  #vRace .meter { background:rgba(6,23,15,.6); }
+  .card { background:rgba(15,48,33,.9); border-radius:18px; padding:18px 20px; max-width:380px; width:100%; }
   ol.how { text-align:left; padding-left:22px; display:grid; gap:6px; }
   #net { position:fixed; top:0; left:0; right:0; padding:8px; background:var(--bad); color:#fff; text-align:center;
     font-size:15px; transform:translateY(-100%); transition:transform .2s; z-index:5; }
   #net.on { transform:none; }
+  .ribbon { background:var(--red); color:var(--fg); font-weight:800; font-size:16px; letter-spacing:.5px; padding:6px 16px; border-radius:6px;
+    box-shadow:0 0 0 2px rgba(244,197,66,.7) inset; }
+  .snow { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
+  .snow i { position:absolute; top:-20px; color:#fff; opacity:.7; font-style:normal; animation:fall linear infinite; }
+  @keyframes fall { to { transform:translate3d(30px,110vh,0) rotate(200deg); } }
+  .gar { position:fixed; top:0; left:0; right:0; height:22px; z-index:2; pointer-events:none;
+    background:radial-gradient(circle at 10px 12px,#ff3b4a 4px,transparent 5px) 0 0/40px 22px,
+               radial-gradient(circle at 30px 12px,#f4c542 4px,transparent 5px) 0 0/40px 22px; animation:blink 1.6s steps(2) infinite; }
+  @keyframes blink { 50% { filter:hue-rotate(120deg) brightness(1.3); } }
+  button.sec { background:transparent; color:var(--acc); box-shadow:0 0 0 2px var(--acc) inset; font-size:18px; padding:13px; margin-top:12px; }
+  .tip { font-size:18px; font-weight:700; padding:6px 14px; border-radius:20px; background:rgba(6,23,15,.7); min-height:1.6em; }
+  .tip.hot { color:var(--acc); } .tip.cold { color:#ffb3b3; }
+  .win { font-size:34px; font-weight:900; color:var(--acc); }
+  .code { font-size:20px; background:rgba(6,23,15,.8); border-radius:16px; padding:12px 18px; box-shadow:0 0 0 2px var(--acc) inset; }
+  .code b { display:block; font-size:54px; letter-spacing:8px; color:var(--acc); }
+  .conf { position:fixed; inset:0; pointer-events:none; z-index:3; overflow:hidden; }
+  .conf i { position:absolute; top:-20px; width:9px; height:14px; animation:fall linear infinite; }
 </style>
 </head>
 <body>
+<div class="snow" id="snow"></div>
+<div class="gar"></div>
 <div id="fill"></div>
 
 <section class="v on" id="vJoin">
-  <h1>Кто <b>громче?</b></h1>
+  <div class="ribbon">С НОВЫМ 2027 ГОДОМ!</div>
+  <h1>Новогодний <b>крик</b></h1>
   <p class="mut">Введите имя — оно появится на большом экране</p>
   <input id="name" maxlength="20" placeholder="Ваше имя" autocomplete="nickname" enterkeyhint="go">
   <button id="go">Играть</button>
@@ -60,6 +81,8 @@
   <div class="card">
     <p style="margin-bottom:10px">Проверка микрофона — скажите что-нибудь:</p>
     <div class="meter"><i id="wMeter"></i></div>
+    <button class="sec" id="cal">🎤 Настроить микрофон</button>
+    <p class="mut" id="calMsg" style="font-size:15px;margin-top:8px">Нажмите и крикните 3 секунды — телефон подстроится под свой микрофон</p>
   </div>
   <p class="mut" style="font-size:15px">Не блокируйте экран и не сворачивайте страницу</p>
 </section>
@@ -75,12 +98,15 @@
   <div class="pct" id="pct">0%</div>
   <div class="meter"><i id="rMeter"></i></div>
   <div class="place" id="place">&nbsp;</div>
+  <div class="tip" id="tip"></div>
 </section>
 
 <section class="v" id="vDone">
+  <div class="win" id="dWin" style="display:none"></div>
   <p id="dHead" style="font-size:26px;font-weight:700">Раунд окончен</p>
   <div class="big" id="dRank" style="font-size:120px">—</div>
   <p id="dSub" class="mut"></p>
+  <div class="code" id="dCode" style="display:none">Код приза — покажите ведущему<b id="dCodeNum"></b></div>
   <p class="mut" style="font-size:15px">Следующий раунд запустит ведущий</p>
 </section>
 
@@ -91,10 +117,21 @@
 </section>
 
 <div id="net">Нет связи, переподключаемся…</div>
+<div class="conf" id="conf"></div>
 
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
+// лёгкий снег: 14 снежинок на CSS
+for (let i = 0; i < 14; i++) {
+  const el = document.createElement('i');
+  el.textContent = i % 3 ? '•' : '❄';
+  el.style.left = (Math.random() * 100) + 'vw';
+  el.style.fontSize = (8 + Math.random() * 14) + 'px';
+  el.style.animationDuration = (7 + Math.random() * 8) + 's';
+  el.style.animationDelay = (-Math.random() * 15) + 's';
+  $('snow').appendChild(el);
+}
 const SENS = { low: [-30, -3], normal: [-42, -8], high: [-52, -16] };   // дБ: порог тишины и «максимум»
 
 let id = localStorage.getItem('kg_id');
@@ -109,6 +146,7 @@ let ws = null, joined = false, stopped = false, tries = 0, netTimer = null;
 let st = { phase: 'lobby', round: 0, settings: { target: 8, sens: 'normal' } };
 let ac = null, an = null, fbuf = null, bbuf = null, micOn = false;
 let level = 0, shown = 0, score = 0, sent = -1, raceRound = -1, finished = false, lastT = 0, lastSend = 0;
+let lvAcc = 0, lvN = 0, raw = 0, hallThr = 0, hot = 0, peak1 = 0, win1 = [], calOff = +(localStorage.getItem('kg_cal') || 0) || 0, calibrating = null;
 let cdTimer = null, wake = null;
 
 function view(v) {
@@ -160,8 +198,11 @@ function readLevel() {
     s /= bbuf.length;
   }
   const db = 10 * Math.log10(s + 1e-12);
-  const [lo, hi] = SENS[st.settings.sens] || SENS.normal;
-  return Math.min(1, Math.max(0, (db - lo) / (hi - lo)));
+  if (calibrating) calibrating.push(db);
+  const [lo0, hi0] = SENS[st.settings.sens] || SENS.normal;
+  const lo = lo0 + calOff, hi = hi0 + calOff;
+  raw = Math.min(1.6, Math.max(0, (db - lo) / (hi - lo)));   // «сила крика», может быть больше 1
+  return Math.min(1, raw);
 }
 
 // 20 раз в секунду: громкость, набор очков, отправка
@@ -171,13 +212,26 @@ setInterval(() => {
   lastT = now;
   level = readLevel();
   shown = Math.max(level, shown * 0.82);
-  const racing = st.phase === 'race' && raceRound === st.round && !finished;
-  if (racing) {
-    score = Math.min(100, score + Math.pow(level, 1.6) * (100 / st.settings.target) * dt);
-    if (score >= 100) { finished = true; if (navigator.vibrate) navigator.vibrate([80, 60, 160]); }
-    if ((now - lastSend > 250 && score - sent >= 0.1) || (finished && sent < 100)) {
+  const inRace = st.phase === 'race' && raceRound === st.round;
+  if (inRace) {
+    lvAcc += level; lvN++;
+    win1.push(raw); if (win1.length > 20) win1.shift();          // средняя за последнюю секунду — «сила крика»
+    if (win1.length === 20) peak1 = Math.max(peak1, win1.reduce((a, b) => a + b, 0) / 20);
+    if (!finished) {
+      // «громче зала»: считается только та громкость, что выше общего шума зала
+      const eff = hallThr > 0 ? Math.max(0, (level - hallThr) / (1 - hallThr)) : level;
+      hot = hot * 0.9 + (eff > 0.05 ? 1 : 0) * 0.1;
+      score = Math.min(100, score + Math.pow(eff, 1.6) * (100 / st.settings.target) * dt);
+      if (score >= 100) { finished = true; if (navigator.vibrate) navigator.vibrate([80, 60, 160]); }
+    }
+    // отправляем всегда (и счёт, и среднюю громкость) — по ней сервер считает шум зала
+    if (now - lastSend > (finished && sent >= 100 ? 500 : 250)) {
       lastSend = now;
-      if (ws && ws.readyState === 1) { ws.send('s|' + raceRound + '|' + (Math.round(score * 100) / 100)); sent = score; }
+      if (ws && ws.readyState === 1) {
+        ws.send('s|' + raceRound + '|' + (Math.round(score * 100) / 100) + '|' + (lvAcc / Math.max(1, lvN)).toFixed(2) + '|' + peak1.toFixed(2));
+        sent = score;
+      }
+      lvAcc = 0; lvN = 0;
     }
   }
   paint();
@@ -192,6 +246,10 @@ function paint() {
     $('fill').style.height = score + '%';
     $('shout').style.transform = 'scale(' + (1 + shown * 0.35).toFixed(3) + ')';
     if (finished) $('shout').textContent = 'ФИНИШ!';
+    const tip = $('tip');
+    if (finished || hallThr <= 0) { tip.textContent = ''; tip.className = 'tip'; }
+    else if (hot > 0.5) { tip.textContent = '🔥 Вы громче зала!'; tip.className = 'tip hot'; }
+    else { tip.textContent = 'Громче! Зал вас перекрикивает'; tip.className = 'tip cold'; }
   }
 }
 
@@ -209,7 +267,10 @@ function connect() {
     clearTimeout(netTimer); $('net').classList.remove('on');
     wsSend({ t: 'hello', role: 'player', id, name: localStorage.getItem('kg_name') || '' });
   };
-  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string' && e.data.charCodeAt(0) === 110 && e.data.charCodeAt(1) === 124) { hallThr = +e.data.slice(2) || 0; return; }
+    let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m);
+  };
   ws.onclose = () => {
     ws = null;
     if (stopped) return;
@@ -230,10 +291,11 @@ function onMsg(m) {
     case 'state': {
       const prev = st.phase;
       st = m;
-      if (m.phase === 'lobby') { score = 0; sent = -1; finished = false; view('vWait'); }
+      if (m.phase === 'lobby') { score = 0; sent = -1; finished = false; confetti(false); view('vWait'); }
+      if (m.phase === 'countdown') confetti(false);
       else if (m.phase === 'countdown') countdown(m.cd);
       else if (m.phase === 'race') {
-        if (raceRound !== m.round) { raceRound = m.round; score = 0; sent = -1; finished = false; }
+        if (raceRound !== m.round) { raceRound = m.round; score = 0; sent = -1; finished = false; peak1 = 0; win1 = []; hallThr = 0; }
         $('shout').textContent = finished ? 'ФИНИШ!' : 'КРИЧИ!';
         $('place').innerHTML = '&nbsp;';
         if (prev !== 'race' && navigator.vibrate) navigator.vibrate(120);
@@ -250,9 +312,15 @@ function onMsg(m) {
       $('place').textContent = 'Место ' + m.rank + ' из ' + m.n;
       break;
     case 'res':
+      $('dWin').style.display = m.rank <= 3 ? '' : 'none';
+      $('dWin').textContent = ['🏆 Вы победили!', '🥈 Второе место!', '🥉 Третье место!'][m.rank - 1] || '';
       $('dHead').textContent = m.fin ? 'Финиш за ' + (m.fin / 1000).toFixed(1).replace('.', ',') + ' с!' : 'Раунд окончен';
       $('dRank').textContent = m.rank;
       $('dSub').textContent = 'место из ' + m.n + (m.fin ? '' : ' · набрано ' + m.v + '%');
+      $('dCode').style.display = m.code ? '' : 'none';
+      $('dCodeNum').textContent = m.code || '';
+      confetti(m.rank <= 3);
+      if (m.rank <= 3 && navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 300]);
       view('vDone');
       break;
     case 'kicked':
@@ -317,6 +385,51 @@ async function join() {
 $('go').onclick = join;
 $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 $('mBtn').onclick = () => { view('vJoin'); join(); };
+
+// настройка микрофона: 3 секунды крика, запоминаем, насколько этот микрофон громче или тише обычного
+$('cal').onclick = () => {
+  if (calibrating || !micOn) return;
+  calibrating = [];
+  let left = 3;
+  $('cal').disabled = true;
+  $('calMsg').textContent = 'Кричите! 3…';
+  const iv = setInterval(() => {
+    left--;
+    if (left > 0) { $('calMsg').textContent = 'Кричите! ' + left + '…'; return; }
+    clearInterval(iv);
+    const a = calibrating; calibrating = null;
+    const win = [];
+    let best = -200;
+    for (let i = 0; i < a.length; i++) {           // самая громкая 0,2 секунды
+      win.push(Math.pow(10, a[i] / 10)); if (win.length > 4) win.shift();
+      const avg = 10 * Math.log10(win.reduce((x, y) => x + y, 0) / win.length + 1e-12);
+      if (win.length === 4 && avg > best) best = avg;
+    }
+    const hi = (SENS[st.settings.sens] || SENS.normal)[1];
+    if (best < hi - 30) { $('calMsg').textContent = 'Не услышал крик. Попробуйте ещё раз, громче.'; $('cal').disabled = false; return; }
+    calOff = Math.max(-5, Math.min(6, Math.round((best - hi) * 10) / 10));
+    localStorage.setItem('kg_cal', String(calOff));
+    $('calMsg').textContent = '✅ Готово! Микрофон настроен.';
+    $('cal').textContent = '🎤 Настроить ещё раз';
+    $('cal').disabled = false;
+  }, 1000);
+};
+function confetti(on) {
+  const box = $('conf');
+  box.textContent = '';
+  if (!on) return;
+  const cols = ['#f4c542', '#d62839', '#3fd07a', '#fff6e0', '#ff8a3d'];
+  for (let i = 0; i < 40; i++) {
+    const el = document.createElement('i');
+    el.style.left = (Math.random() * 100) + 'vw';
+    el.style.background = cols[i % cols.length];
+    el.style.animationDuration = (2.5 + Math.random() * 3) + 's';
+    el.style.animationDelay = (-Math.random() * 4) + 's';
+    el.style.transform = 'rotate(' + (Math.random() * 360) + 'deg)';
+    box.appendChild(el);
+  }
+}
+if (calOff) { $('cal').textContent = '🎤 Настроить ещё раз'; $('calMsg').textContent = '✅ Микрофон уже настроен на этом телефоне.'; }
 
 // пульс раз в 45 секунд: бесплатный хостинг усыпляет сервер, если ему 15 минут никто ничего не присылает
 setInterval(() => { if (ws && ws.readyState === 1) ws.send('h'); }, 45000);

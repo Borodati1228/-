@@ -2,14 +2,18 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Кто громче? — экран</title>
+<title>Новогодний крик — экран</title>
 <style>
-  html,body { margin:0; height:100%; background:#0b1020; overflow:hidden; }
+  html,body { margin:0; height:100%; background:#071a11; overflow:hidden; }
   canvas { display:block; width:100vw; height:100vh; }
   body.idle { cursor:none; }
   #fs { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); font:700 22px system-ui,"Segoe UI",sans-serif;
-    padding:16px 30px; border-radius:40px; border:0; background:#ffcf3f; color:#1a1300; cursor:pointer;
+    padding:16px 30px; border-radius:40px; border:0; background:#f4c542; color:#1a1300; cursor:pointer;
+    box-shadow:0 8px 30px rgba(0,0,0,.5); display:none; }
+  #snd { position:fixed; left:50%; top:16px; transform:translateX(-50%); font:700 20px system-ui,"Segoe UI",sans-serif;
+    padding:12px 26px; border-radius:30px; border:0; background:#d62839; color:#fff; cursor:pointer;
     box-shadow:0 8px 30px rgba(0,0,0,.5); display:none; }
   #keyBox { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:#0b1020;
     color:#f3f5ff; font:20px system-ui,"Segoe UI",sans-serif; }
@@ -21,13 +25,16 @@
 <body>
 <canvas id="c"></canvas>
 <button id="fs">⛶ На весь экран</button>
+<button id="snd">🔇 Звук выключен — щёлкните здесь</button>
 <div id="keyBox"><form id="keyForm"><div>Ключ ведущего</div><input id="keyIn" autocomplete="off"><button>Открыть экран</button><div id="keyErr" style="color:#ff6b6b"></div></form></div>
 <script src="/vendor/qrcode.js"></script>
+<script src="/sfx.js"></script>
 <script>
 'use strict';
 const W = 1920, H = 1080;
-const C = { bg: '#0b1020', panel: '#131a33', line: '#232c55', fg: '#f3f5ff', mut: '#8e97bd', dim: '#4a5384',
-  gold: '#ffcf3f', cyan: '#3fd0ff', orange: '#ff7a1a', silver: '#cfd6ea', bronze: '#d9925b' };
+// классическая новогодняя палитра: ёлочный зелёный, красный, золото
+const C = { bg: '#071a11', panel: 'rgba(20,58,43,.92)', line: '#24543d', fg: '#fff6e0', mut: '#a9c7b5', dim: '#5f8a74',
+  gold: '#f4c542', cyan: '#e63946', orange: '#ff8a3d', silver: '#d9dee8', bronze: '#d9925b', red: '#d62839', red2: '#8e1b26' };
 const MEDAL = [C.gold, C.silver, C.bronze];
 const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 const f = (px, w) => `${w || 600} ${px}px ${FONT}`;
@@ -52,6 +59,15 @@ const P = new Map();
 let order = [], ranked = [], lbOrder = [], lbAt = 0, lbFin = 0;
 let online = 0, total = 0, finCount = 0, elBase = 0, elAt = 0, cdEnd = 0, phaseAt = 0, resAt = 0;
 let results = null, joinUrl = '', qrImg = null, connected = false, firstRoster = true;
+let hall = 0, hallV = 0, hallPeak = 0, record = null, logoImg = null, logoVer = 0;
+SFX.setEnabled(() => st.settings.sound === 'tv');
+function loadLogo(v) {
+  logoVer = v;
+  if (!v) { logoImg = null; return; }
+  const im = new Image();
+  im.onload = () => { if (logoVer === v) logoImg = im; };
+  im.src = '/logo?v=' + v;
+}
 const newQ = [];
 
 function setRoster(m) {
@@ -82,13 +98,17 @@ function updateLeaders(force) {
   const now = performance.now();
   if (force || now - lbAt > 500 || finCount !== lbFin) { lbOrder = ranked.slice(0, 10); lbAt = now; lbFin = finCount; }
 }
-function resetScores() { for (const p of P.values()) { p.v = 0; p.d = 0; p.fin = 0; p.ly = null; } finCount = 0; rank(); lbOrder = []; }
+function resetScores() { for (const p of P.values()) { p.v = 0; p.d = 0; p.fin = 0; p.ly = null; } finCount = 0; rank(); lbOrder = []; hall = hallV = hallPeak = 0; }
 
 function onMsg(m) {
+  SFX.handle(m);
   switch (m.t) {
     case 'welcome':
       joinUrl = m.joinUrl || (location.origin + '/');
       makeQr();
+      record = m.record || null;
+      loadLogo(m.logoVer || 0);
+      audSent = null;
       localStorage.setItem('kg_key', key);
       document.getElementById('keyBox').style.display = 'none';
       break;
@@ -109,13 +129,17 @@ function onMsg(m) {
         if (p) { p.v = a[i + 1] / 10; p.fin = a[i + 2]; }
       }
       finCount = m.fin; elBase = m.el; elAt = performance.now();
+      hall = (m.hall || 0) / 100; hallPeak = (m.hallPeak || 0) / 100;
       rank(); updateLeaders();
       break;
     }
     case 'results':
       if (!results) { resAt = performance.now(); parts.length = 0; fwNext = 0; }
       results = m;
+      if (m.record) record = m.record;
       break;
+    case 'logo': loadLogo(m.v); break;
+    case 'sfxtest': if (st.settings.sound === 'tv') SFX.test(); break;
   }
 }
 
@@ -181,10 +205,154 @@ function rr(x, y, w, h, r) {
 function text(s, x, y, font, color, align) {
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(s, x, y);
 }
+function pts(v) { const a = v % 10, b = v % 100; return v + (a === 1 && b !== 11 ? ' балл' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? ' балла' : ' баллов'); }
 function mmss(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function sec(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' с'; }
 function shortUrl(u) { return u.replace(/^https?:\/\//, '').replace(/\/$/, ''); }
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+
+// ---------- новогодние украшения ----------
+function sprite(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }
+function shade(hex, k) { const n = parseInt(hex.slice(1), 16); return `rgb(${(n >> 16) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`; }
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+const BG = sprite(W, H, (g) => {
+  const lg = g.createLinearGradient(0, 0, 0, H); lg.addColorStop(0, '#143c2c'); lg.addColorStop(1, '#06170f');
+  g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  const rg = g.createRadialGradient(W / 2, H * 0.45, 250, W / 2, H * 0.45, 1150);
+  rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(1, 'rgba(0,0,0,.5)');
+  g.fillStyle = rg; g.fillRect(0, 0, W, H);
+});
+const BULB = ['#ff3b4a', '#f4c542', '#3fd07a', '#4aa8ff', '#fff6e0'];
+const GLOW = BULB.map((col) => sprite(64, 64, (g) => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, rgba(col, 0.95)); r.addColorStop(0.3, rgba(col, 0.45)); r.addColorStop(1, rgba(col, 0));
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+}));
+// гирлянда по верхнему краю
+const SPANS = 8, GAR = [];
+for (let s = 0; s < SPANS; s++) {
+  const x0 = s * W / SPANS, x1 = (s + 1) * W / SPANS, cx = (x0 + x1) / 2;
+  for (let k = 1; k <= 5; k++) {
+    const t = k / 6, x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1, y = 4 + 2 * (1 - t) * t * 48 * 2 * 0.5;
+    GAR.push({ x, y, c: (s * 5 + k) % BULB.length, ph: Math.random() * 6.28, sp: 1.5 + Math.random() * 2.5 });
+  }
+}
+function drawGarland(now) {
+  ctx.strokeStyle = '#0a2416'; ctx.lineWidth = 3; ctx.beginPath();
+  for (let s = 0; s < SPANS; s++) {
+    const x0 = s * W / SPANS, x1 = (s + 1) * W / SPANS;
+    ctx.moveTo(x0, 4); ctx.quadraticCurveTo((x0 + x1) / 2, 52, x1, 4);
+  }
+  ctx.stroke();
+  for (const b of GAR) {
+    const tw = 0.55 + 0.45 * Math.sin(now / 1000 * b.sp + b.ph);
+    ctx.globalAlpha = tw; ctx.drawImage(GLOW[b.c], b.x - 28, b.y + 14 - 28, 56, 56);
+    ctx.globalAlpha = 1; ctx.fillStyle = '#33443a'; ctx.fillRect(b.x - 3, b.y, 6, 6);
+    ctx.globalAlpha = 0.65 + 0.35 * tw; ctx.fillStyle = BULB[b.c];
+    ctx.beginPath(); ctx.ellipse(b.x, b.y + 14, 5.5, 8.5, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+// снег
+const FLAKES = Array.from({ length: 150 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 1.2 + Math.random() * 3.2,
+  v: 22 + Math.random() * 50, ph: Math.random() * 6.28, a: 0.35 + Math.random() * 0.55 }));
+function drawSnow(now, dt, mul, count) {
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < count; i++) {
+    const s = FLAKES[i];
+    s.y += s.v * dt; s.x += Math.sin(now / 1400 + s.ph) * 14 * dt;
+    if (s.y > H + 6) { s.y = -6; s.x = Math.random() * W; }
+    ctx.globalAlpha = s.a * mul;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function ball(g, x, y, r, col) {
+  const rg = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  rg.addColorStop(0, '#ffffff'); rg.addColorStop(0.3, col); rg.addColorStop(1, shade(col, 0.45));
+  g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(x + r * 0.15, y + r * 0.2, r * 0.95, 0.2, Math.PI - 0.2); g.fill();
+  g.fillStyle = '#c9a43a'; g.fillRect(x - r * 0.3, y - r - 5, r * 0.6, 7);
+}
+function gift(g, x, y, w, h, col, rib) {
+  g.fillStyle = col; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + w * 0.62, y, w * 0.38, h);
+  g.fillStyle = rib; g.fillRect(x + w / 2 - 6, y, 12, h); g.fillRect(x, y + h * 0.35, w, 10);
+  g.beginPath(); g.ellipse(x + w / 2 - 13, y - 6, 14, 8, -0.5, 0, Math.PI * 2); g.ellipse(x + w / 2 + 13, y - 6, 14, 8, 0.5, 0, Math.PI * 2); g.fill();
+}
+const TIERS = [[400, 575, 235], [300, 470, 190], [205, 365, 145], [118, 262, 100]];
+const TREE = sprite(520, 660, (g) => {
+  const cx = 260;
+  g.fillStyle = '#5b3a1e'; g.fillRect(cx - 28, 560, 56, 56);
+  for (const [top, bot, hw] of TIERS) {
+    const lg = g.createLinearGradient(cx - hw, 0, cx + hw, 0);
+    lg.addColorStop(0, '#0f4a27'); lg.addColorStop(0.55, '#2c8a4b'); lg.addColorStop(1, '#0d4224');
+    g.fillStyle = lg; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx + hw, bot); g.quadraticCurveTo(cx, bot + 40, cx - hw, bot); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.88)'; g.lineWidth = 7; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - hw * 0.97, bot - 3); g.quadraticCurveTo(cx, bot + 36, cx + hw * 0.97, bot - 3); g.stroke();
+  }
+  const balls = [[-125, 515, C.red], [60, 545, C.gold], [170, 500, C.silver], [-45, 430, C.gold], [105, 412, C.red], [-140, 400, C.silver],
+    [20, 335, C.red], [-85, 312, C.gold], [80, 292, C.silver], [-25, 222, C.gold], [40, 196, C.red]];
+  for (const [dx, y, col] of balls) ball(g, cx + dx, y, 15, col);
+  gift(g, 62, 570, 118, 76, C.red, C.gold);
+  gift(g, 330, 588, 96, 58, C.gold, C.red);
+  gift(g, 432, 606, 66, 40, '#2e8b57', C.red);
+});
+const TREE_LIGHTS = [];
+TIERS.forEach(([top, bot, hw], i) => {
+  for (let k = 0; k < 6; k++) {
+    const t = (k + 0.5) / 6;
+    TREE_LIGHTS.push({ x: 260 - hw * 0.75 + hw * 1.5 * t, y: bot - 40 - Math.sin(t * Math.PI) * -18, c: [1, 4, 0, 1, 4, 2][(k + i) % 6], ph: Math.random() * 6.28 });
+  }
+});
+function star(x, y, r1, r2) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? r2 : r1, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  ctx.closePath();
+}
+function drawTree(x, y, now) {
+  ctx.drawImage(TREE, x, y);
+  for (const l of TREE_LIGHTS) {
+    const tw = 0.5 + 0.5 * Math.sin(now / 350 + l.ph);
+    ctx.globalAlpha = tw; ctx.drawImage(GLOW[l.c], x + l.x - 14, y + l.y - 14, 28, 28);
+    ctx.globalAlpha = 0.7 + 0.3 * tw; ctx.fillStyle = BULB[l.c]; ctx.beginPath(); ctx.arc(x + l.x, y + l.y, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  const pulse = 1 + 0.08 * Math.sin(now / 500);
+  ctx.globalAlpha = 0.8; ctx.drawImage(GLOW[1], x + 260 - 60 * pulse, y + 96 - 60 * pulse, 120 * pulse, 120 * pulse); ctx.globalAlpha = 1;
+  star(x + 260, y + 96, 42, 18); ctx.fillStyle = C.gold; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff3c4'; ctx.stroke();
+}
+function drawHanging(now) {
+  for (const [x, len, col, ph] of [[1700, 120, C.red, 0], [1790, 175, C.gold, 1.3], [1870, 105, C.silver, 2.2], [1625, 70, C.gold, 3.1]]) {
+    const a = Math.sin(now / 1100 + ph) * 0.06, bx = x + Math.sin(a) * len, by = 30 + Math.cos(a) * len;
+    ctx.strokeStyle = 'rgba(255,246,224,.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, 30); ctx.lineTo(bx, by - 26); ctx.stroke();
+    ball(ctx, bx, by, 24, col);
+  }
+}
+function ribbon(cx, cy, w, h, label, fs) {
+  const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2;
+  ctx.fillStyle = C.red2;
+  for (const [ex, dir] of [[x0, -1], [x1, 1]]) {
+    ctx.beginPath();
+    ctx.moveTo(ex - dir * 14, y0 + 12); ctx.lineTo(ex + dir * 46, y0 + 12); ctx.lineTo(ex + dir * 30, y0 + 12 + h / 2);
+    ctx.lineTo(ex + dir * 46, y0 + 12 + h); ctx.lineTo(ex - dir * 14, y0 + 12 + h); ctx.closePath(); ctx.fill();
+  }
+  rr(x0, y0, w, h, 6); ctx.fillStyle = C.red; ctx.fill();
+  ctx.strokeStyle = 'rgba(244,197,66,.8)'; ctx.lineWidth = 2; rr(x0 + 6, y0 + 6, w - 12, h - 12, 4); ctx.stroke();
+  text(label, cx, cy + fs * 0.36, f(fs, 900), C.fg, 'center');
+}
+function bow(cx, cy) {
+  ctx.fillStyle = C.red;
+  ctx.beginPath(); ctx.ellipse(cx - 34, cy - 6, 36, 20, -0.35, 0, Math.PI * 2); ctx.ellipse(cx + 34, cy - 6, 36, 20, 0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx - 8, cy); ctx.lineTo(cx - 34, cy + 48); ctx.lineTo(cx - 18, cy + 44); ctx.lineTo(cx - 8, cy + 56); ctx.lineTo(cx, cy);
+  ctx.moveTo(cx + 8, cy); ctx.lineTo(cx + 34, cy + 48); ctx.lineTo(cx + 18, cy + 44); ctx.lineTo(cx + 8, cy + 56); ctx.lineTo(cx, cy); ctx.fill();
+  ctx.fillStyle = C.red2; ctx.beginPath(); ctx.ellipse(cx, cy - 4, 15, 13, 0, 0, Math.PI * 2); ctx.fill();
+}
+function title(s, x, y, px) {
+  ctx.font = f(px, 900); ctx.textAlign = 'center';
+  ctx.fillStyle = C.red2; ctx.fillText(s, x + 4, y + 5);
+  ctx.fillStyle = C.gold; ctx.fillText(s, x, y);
+}
 
 // ---------- старт: QR по центру ----------
 let tick = [], cyc = 0;
@@ -196,7 +364,8 @@ function nextTick() {
 }
 function drawTicker(dt) {
   const y0 = 940, h = 96;
-  ctx.fillStyle = C.panel; ctx.fillRect(0, y0, W, h);
+  ctx.fillStyle = 'rgba(6,26,16,.9)'; ctx.fillRect(0, y0, W, h);
+  ctx.fillStyle = C.gold; ctx.fillRect(0, y0, W, 3);
   if (!order.length) {
     tick = [];
     text('Ждём первых участников…', W / 2, y0 + 60, f(34, 500), C.dim, 'center');
@@ -218,55 +387,85 @@ function drawTicker(dt) {
   for (const it of tick) {
     if (!P.has(it.p.idx)) continue;
     rr(it.x, y0 + 20, it.w, 56, 28);
-    ctx.fillStyle = it.fresh ? C.gold : '#1d2550'; ctx.fill();
+    ctx.fillStyle = it.fresh ? C.gold : '#1c5238'; ctx.fill();
     ctx.fillStyle = it.fresh ? '#1a1300' : C.fg;
     ctx.fillText(it.p.name, it.x + it.w / 2, y0 + 61);
   }
 }
 function drawLobby(now, dt) {
-  text('КТО ГРОМЧЕ?', W / 2, 112, f(84, 900), C.fg, 'center');
-  text('Кричите в телефон — чья полоска первой дойдёт до финиша, тот победил', W / 2, 166, f(30, 500), C.mut, 'center');
+  drawTree(40, 262, now);
+  drawHanging(now);
+  title('НОВОГОДНИЙ КРИК', W / 2, 142, 88);
+  ribbon(W / 2, 202, 660, 58, 'С НОВЫМ 2027 ГОДОМ!', 34);
   // QR
-  const qs = 560, qx = (W - qs) / 2, qy = 205;
-  rr(qx - 24, qy - 24, qs + 48, qs + 48, 30); ctx.fillStyle = '#fff'; ctx.fill();
+  const qs = 470, qx = (W - qs) / 2, qy = 282;
+  rr(qx - 22, qy - 22, qs + 44, qs + 44, 26); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke();
   if (qrImg) { ctx.imageSmoothingEnabled = false; ctx.drawImage(qrImg, qx, qy, qs, qs); ctx.imageSmoothingEnabled = true; }
-  ctx.font = f(46, 800);
-  text(fit(shortUrl(joinUrl || ''), 900), W / 2, qy + qs + 92, ctx.font, C.gold, 'center');
-  // шаги слева
-  const steps = ['Наведите камеру телефона на QR-код', 'Введите своё имя', 'Разрешите микрофон и ждите старта'];
-  steps.forEach((s, i) => {
-    const y = 340 + i * 130;
-    ctx.beginPath(); ctx.arc(150, y, 34, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
-    text(String(i + 1), 150, y + 13, f(36, 900), '#1a1300', 'center');
-    const words = s.split(' '); let line = '', ly = y - 6, lines = [];
-    ctx.font = f(32, 600);
-    for (const w of words) { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > 420) { lines.push(line); line = w; } else line = t; }
-    lines.push(line);
-    lines.forEach((l, k) => text(l, 205, ly + k * 40 - (lines.length - 1) * 14, f(32, 600), C.fg));
-  });
-  // счётчик справа
-  text('В игре', 1560, 400, f(40, 600), C.mut, 'center');
+  bow(W / 2, qy - 24);
+  ctx.font = f(44, 800);
+  text(fit(shortUrl(joinUrl || ''), 900), W / 2, qy + qs + 84, ctx.font, C.gold, 'center');
+  text('Чья полоска первой дойдёт до финиша — тот победил', W / 2, qy + qs + 132, f(26, 500), C.mut, 'center');
+  // справа: счётчик и шаги
+  const rx = 1600;
+  text('В игре', rx, 330, f(38, 600), C.mut, 'center');
   const pulse = newQ.length ? 1 + 0.04 * Math.sin(now / 80) : 1;
-  ctx.save(); ctx.translate(1560, 570); ctx.scale(pulse, pulse);
-  text(String(online), 0, 0, f(190, 900), C.fg, 'center');
+  ctx.save(); ctx.translate(rx, 490); ctx.scale(pulse, pulse);
+  text(String(online), 0, 0, f(170, 900), C.fg, 'center');
   ctx.restore();
   text(online === 1 ? 'участник' : (online % 10 >= 2 && online % 10 <= 4 && (online % 100 < 12 || online % 100 > 14)) ? 'участника' : 'участников',
-    1560, 640, f(34, 500), C.mut, 'center');
+    rx, 548, f(32, 500), C.mut, 'center');
+  ['Наведите камеру на QR-код', 'Введите своё имя', 'Разрешите микрофон'].forEach((t, i) => {
+    const y = 668 + i * 76;
+    ctx.beginPath(); ctx.arc(1345, y - 10, 25, 0, Math.PI * 2); ctx.fillStyle = C.red; ctx.fill();
+    text(String(i + 1), 1345, y + 1, f(28, 900), C.fg, 'center');
+    text(t, 1385, y, f(29, 600), C.fg);
+  });
+  if (record) {
+    ctx.font = f(25, 700);
+    text(fit('Рекорд вечера: ' + record.name + ' — ' + pts(record.v), 540), 1600, 592, ctx.font, C.gold, 'center');
+  }
+  if (logoImg) drawLogo(250, 165, 400, 170);
   drawTicker(dt);
+}
+// логотип компании — вписываем в рамку, не искажая пропорции
+function drawLogo(cx, cy, mw, mh) {
+  const k = Math.min(mw / logoImg.width, mh / logoImg.height);
+  const w = logoImg.width * k, h = logoImg.height * k;
+  ctx.drawImage(logoImg, cx - w / 2, cy - h / 2, w, h);
+}
+// шкала громкости зала (средняя громкость всех телефонов)
+function drawHallMeter(dt) {
+  hallV += (hall - hallV) * Math.min(1, dt * 6);
+  const x = 790, y = 88, w = 620, h = 32, segs = 24;
+  text('ГРОМКОСТЬ ЗАЛА', x, y - 10, f(20, 800), C.mut);
+  text(Math.round(hallV * 100) + '', x + w + 78, y + 30, f(40, 900), hallV > 0.75 ? C.gold : C.fg, 'right');
+  const sw = w / segs;
+  for (let i = 0; i < segs; i++) {
+    const on = (i + 0.5) / segs <= hallV;
+    const r = i / segs;
+    ctx.fillStyle = on ? (r < 0.5 ? '#3fd07a' : r < 0.8 ? C.gold : '#ff3b4a') : 'rgba(255,255,255,.08)';
+    rr(x + i * sw + 1.5, y, sw - 3, h, 4); ctx.fill();
+  }
+  if (hallPeak > 0.02) {
+    const px = x + w * Math.min(1, hallPeak);
+    ctx.fillStyle = '#fff'; ctx.fillRect(px - 2, y - 6, 4, h + 12);
+  }
 }
 
 // ---------- гонка: горизонтальные полосы ----------
-const R = { x0: 60, x1: 1400, y0: 190, y1: 1020 };
+const R = { x0: 60, x1: 1400, y0: 222, y1: 1025 };
 let gradCache = { x: -1, g: null };
 function drawRace(now, dt) {
   const el = st.phase === 'race' ? elBase + (now - elAt) : 0;
-  text(st.phase === 'race' ? 'КРИЧИТЕ В ТЕЛЕФОН!' : 'ПРИГОТОВИЛИСЬ…', 60, 92, f(56, 900), C.fg);
-  text(st.phase === 'race' ? mmss(st.settings.limit * 1000 - el) : mmss(st.settings.limit * 1000), 1860, 96, f(64, 800), C.fg, 'right');
-  text(`игроков ${order.length} · финишировали ${finCount} из ${Math.min(st.settings.winners, order.length || 1)}`, 60, 140, f(26, 500), C.mut);
+  text(st.phase === 'race' ? 'КРИЧИТЕ В ТЕЛЕФОН!' : 'ПРИГОТОВИЛИСЬ…', 60, 116, f(56, 900), C.gold);
+  text(st.phase === 'race' ? mmss(st.settings.limit * 1000 - el) : mmss(st.settings.limit * 1000), 1860, 120, f(64, 800), C.fg, 'right');
+  text(`игроков ${order.length} · финишировали ${finCount} из ${Math.min(st.settings.winners, order.length || 1)}`, 60, 160, f(26, 500), C.mut);
   const k = Math.min(1, dt * 12);
   for (const p of order) p.d += (p.v - p.d) * k;
   if (st.view === 'grid') drawGrid(); else drawBars();
   drawLeaders(dt);
+  if (st.phase === 'race') drawHallMeter(dt);
 }
 function drawBars() {
   const n = order.length || 1;
@@ -287,7 +486,7 @@ function drawBars() {
   text('ФИНИШ', R.x1, R.y0 - 34, f(22, 800), C.gold, 'center');
   if (gradCache.x !== bx) {
     const g = ctx.createLinearGradient(bx, 0, R.x1, 0);
-    g.addColorStop(0, '#2b7cff'); g.addColorStop(0.45, C.cyan); g.addColorStop(0.8, C.orange); g.addColorStop(1, C.gold);
+    g.addColorStop(0, '#b31b2c'); g.addColorStop(0.45, '#e63946'); g.addColorStop(0.8, C.orange); g.addColorStop(1, C.gold);
     gradCache = { x: bx, g };
   }
   // полосы
@@ -325,7 +524,7 @@ function drawBars() {
   });
 }
 function drawGrid() {
-  const x0 = 60, y0 = 170, w = 1380, h = 850, n = order.length || 1;
+  const x0 = 60, y0 = 195, w = 1380, h = 830, n = order.length || 1;
   const cols = Math.max(1, Math.ceil(Math.sqrt(n * (w / h) / 1.8)));
   const rows = Math.ceil(n / cols);
   const tw = w / cols, th = Math.min(120, h / rows), g = Math.max(2, Math.min(6, tw * 0.06));
@@ -336,18 +535,18 @@ function drawGrid() {
     ctx.globalAlpha = p.on ? 1 : 0.4;
     ctx.fillStyle = C.panel; ctx.fillRect(x, y, ww, hh);
     const pr = Math.min(100, p.d) / 100;
-    ctx.fillStyle = p.fin ? C.gold : (pr > 0.75 ? C.orange : pr > 0.4 ? C.cyan : '#2b7cff');
+    ctx.fillStyle = p.fin ? C.gold : (pr > 0.75 ? C.orange : pr > 0.4 ? '#e63946' : '#a3202f');
     ctx.fillRect(x, y, ww * pr, hh);
-    ctx.fillStyle = p.fin || pr > 0.55 ? '#1a1300' : C.fg;
+    ctx.fillStyle = p.fin || pr > 0.75 ? '#1a1300' : C.fg;
     ctx.fillText(fit(p.fin ? p.rank + '. ' + p.name : p.name, ww - 6), x + ww / 2, y + hh / 2 + fs * 0.36);
   });
   ctx.globalAlpha = 1;
 }
 function drawLeaders(dt) {
   const x = 1480, w = 380;
-  text('ЛИДЕРЫ', x, 200, f(28, 800), C.mut);
+  text('ЛИДЕРЫ', x, 222, f(28, 800), C.mut);
   if (!lbOrder.length && ranked.length) updateLeaders(true);
-  const rowH = 80, y0 = 222, k = Math.min(1, dt * 14);
+  const rowH = 78, y0 = 240, k = Math.min(1, dt * 14);
   lbOrder.forEach((p, i) => {
     const ty = y0 + i * rowH;
     p.ly = p.ly == null ? ty : p.ly + (ty - p.ly) * k;
@@ -355,12 +554,12 @@ function drawLeaders(dt) {
     const y = p.ly;
     rr(x, y, w, rowH - 10, 14); ctx.fillStyle = C.panel; ctx.fill();
     ctx.beginPath(); ctx.arc(x + 32, y + 35, 21, 0, Math.PI * 2);
-    ctx.fillStyle = i < 3 ? MEDAL[i] : '#283166'; ctx.fill();
+    ctx.fillStyle = i < 3 ? MEDAL[i] : '#1c5238'; ctx.fill();
     text(String(i + 1), x + 32, y + 43, f(22, 800), i < 3 ? '#1a1300' : C.fg, 'center');
     ctx.font = f(26, 700);
     text(fit(p.name, w - 160), x + 66, y + 37, ctx.font, C.fg);
     text(p.fin ? sec(p.fin) : Math.floor(Math.min(100, p.d)) + '%', x + w - 16, y + 37, f(24, 700), p.fin ? C.gold : C.mut, 'right');
-    rr(x + 66, y + 49, w - 82, 8, 4); ctx.fillStyle = '#232c55'; ctx.fill();
+    rr(x + 66, y + 49, w - 82, 8, 4); ctx.fillStyle = '#0d3221'; ctx.fill();
     rr(x + 66, y + 49, Math.max(8, (w - 82) * Math.min(100, p.d) / 100), 8, 4);
     ctx.fillStyle = p.fin ? C.gold : C.cyan; ctx.fill();
   });
@@ -370,28 +569,29 @@ function drawCountdown(now) {
   const left = cdEnd - now;
   const n = Math.max(1, Math.ceil(left / 1000));
   const t = 1 - ((left / 1000) % 1 + 1) % 1;
-  ctx.fillStyle = 'rgba(11,16,32,.78)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(5,22,14,.8)'; ctx.fillRect(0, 0, W, H);
   const s = 1.3 - 0.3 * ease(t * 2.5);
   ctx.save(); ctx.translate(W / 2, H / 2 + 60); ctx.scale(s, s);
   ctx.globalAlpha = Math.min(1, (1 - t) * 3);
   text(String(n), 0, 140, f(420, 900), C.gold, 'center');
   ctx.restore(); ctx.globalAlpha = 1;
-  text('Поднесите телефоны ко рту!', W / 2, 230, f(56, 800), C.fg, 'center');
+  text('Поднесите телефоны ко рту!', W / 2, 250, f(56, 800), C.fg, 'center');
 }
 function drawGo(now) {
   const t = (now - phaseAt) / 1300;
   if (t >= 1) return;
-  ctx.fillStyle = `rgba(11,16,32,${0.7 * (1 - t)})`; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(5,22,14,${0.7 * (1 - t)})`; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(W / 2, H / 2); const s = 0.7 + 0.5 * ease(t * 2); ctx.scale(s, s);
   ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
-  text('КРИЧИТЕ!', 0, 80, f(240, 900), C.gold, 'center');
+  ctx.font = f(240, 900); ctx.textAlign = 'center'; ctx.lineWidth = 14; ctx.strokeStyle = C.red; ctx.strokeText('КРИЧИТЕ!', 0, 80);
+  ctx.fillStyle = C.gold; ctx.fillText('КРИЧИТЕ!', 0, 80);
   ctx.restore(); ctx.globalAlpha = 1;
 }
 
 // ---------- итоги: победитель с салютом, потом пьедестал ----------
 const parts = [];
 let fwNext = 0;
-const FW = ['#ffcf3f', '#ff7a1a', '#3fd0ff', '#ff5fa2', '#7dff8a', '#ffffff', '#b28cff'];
+const FW = ['#f4c542', '#ff3b4a', '#3fd07a', '#ffffff', '#ff8a3d', '#ffd9a0', '#ff6b8a'];
 function burst(x, y) {
   const col = FW[Math.floor(Math.random() * FW.length)], col2 = FW[Math.floor(Math.random() * FW.length)];
   const n = 70 + Math.floor(Math.random() * 40), sp = 260 + Math.random() * 220;
@@ -439,11 +639,13 @@ function drawWinner(now, t) {
   text(r[1], 0, fs * 0.34, f(fs, 900), C.fg, 'center');
   ctx.restore();
   text(r[3] ? 'дошёл до финиша за ' + sec(r[3]) : 'громче всех: ' + Math.floor(r[2] / 10) + '%', W / 2, 720, f(46, 600), C.mut, 'center');
+  ribbon(W / 2, 850, 700, 62, 'С НОВЫМ 2027 ГОДОМ!', 36);
+  if (logoImg) drawLogo(W / 2, 960, 360, 100);
   ctx.globalAlpha = 1;
 }
 function drawPodium(now, t) {
-  text('ИТОГИ РАУНДА ' + st.round, 60, 92, f(56, 900), C.fg);
-  text(`участников: ${results.n}`, 60, 140, f(26, 500), C.mut);
+  text('ИТОГИ РАУНДА ' + st.round, 60, 116, f(56, 900), C.gold);
+  text(`участников: ${results.n}`, 60, 160, f(26, 500), C.mut);
   const top = results.top;
   const val = (r) => r[3] ? sec(r[3]) : Math.floor(r[2] / 10) + '%';
   const base = 990, cols = [[1, 400, 290], [0, 770, 400], [2, 1140, 220]];
@@ -459,9 +661,20 @@ function drawPodium(now, t) {
     text(val(r), cx, base - hh - 24, f(32, 700), MEDAL[i], 'center');
     ctx.globalAlpha = 1;
   }
-  if (top.length > 3) text('Места 4–10', 1440, 230, f(26, 700), C.mut);
+  if (results.loud) {
+    const bx = 760, bw = 1100, nr = results.newRecord;
+    rr(bx, 66, bw, 120, 20); ctx.fillStyle = C.panel; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = nr ? C.gold : C.line; ctx.stroke();
+    ctx.font = f(30, 800);
+    text(fit('Самый громкий крик раунда: ' + results.loud[0] + ' — ' + pts(results.loud[1]), bw - 50), bx + 26, 114, ctx.font, C.fg);
+    ctx.font = f(26, 700);
+    const rec = results.record;
+    const line2 = nr ? '★ НОВЫЙ РЕКОРД ВЕЧЕРА! ★' : rec ? 'Рекорд вечера: ' + rec.name + ' — ' + pts(rec.v) + ' (раунд ' + rec.round + ')' : '';
+    text(fit(line2, bw - 50), bx + 26, 162, ctx.font, nr ? C.gold : C.mut);
+  }
+  if (top.length > 3) text('Места 4–10', 1440, 245, f(26, 700), C.mut);
   top.slice(3).forEach((r, k) => {
-    const y = 300 + k * 84;
+    const y = 310 + k * 84;
     text(String(k + 4), 1440, y, f(30, 800), C.mut);
     ctx.font = f(30, 700);
     text(fit(r[1], 220), 1486, y, ctx.font, C.fg);
@@ -469,7 +682,7 @@ function drawPodium(now, t) {
   });
 }
 function drawResults(now, dt) {
-  if (!results) { text('ИТОГИ', 60, 92, f(56, 900), C.fg); return; }
+  if (!results) { text('ИТОГИ', 60, 116, f(56, 900), C.gold); return; }
   const t = now - resAt;
   const rate = t < WIN_MS ? 330 : t < WIN_MS + 6000 ? 1100 : 0;
   fireworks(now, dt, rate);
@@ -485,12 +698,16 @@ function frame(now) {
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, innerWidth, innerHeight);
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
   ctx.textBaseline = 'alphabetic';
+  ctx.drawImage(BG, 0, 0);
+  const racing = st.phase === 'race' || st.phase === 'countdown';
+  drawSnow(now, dt, racing ? 0.4 : 1, racing ? 70 : FLAKES.length);
   if (st.phase === 'lobby') drawLobby(now, dt);
   else if (st.phase === 'results') drawResults(now, dt);
   else {
     drawRace(now, dt);
     if (st.phase === 'countdown') drawCountdown(now); else drawGo(now);
   }
+  drawGarland(now);
   if (!connected && key) {
     rr(W / 2 - 260, 20, 520, 56, 28); ctx.fillStyle = '#ff6b6b'; ctx.fill();
     text('Нет связи с сервером…', W / 2, 58, f(26, 700), '#fff', 'center');
@@ -523,6 +740,14 @@ addEventListener('mousemove', () => {
   idleT = setTimeout(() => { document.body.classList.add('idle'); fsBtn.style.display = 'none'; }, 4000);
 });
 showFs();
+// звук включается первым щелчком или клавишей; сообщаем пульту, слышно ли экран
+let audSent = null;
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
+setInterval(() => {
+  const ok = SFX.ready();
+  if (ws && ws.readyState === 1 && ok !== audSent) { audSent = ok; ws.send(JSON.stringify({ t: 'aud', ok })); }
+  document.getElementById('snd').style.display = st.settings.sound === 'tv' && !ok && connected ? 'block' : 'none';
+}, 500);
 connect();
 </script>
 </body>

@@ -2,8 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Кто громче? — пульт</title>
+<title>Новогодний крик — пульт</title>
 <style>
   :root { --bg:#0b1020; --panel:#131a33; --line:#232c55; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --bad:#ff6b6b; --ok:#3fd08a; }
   * { box-sizing:border-box; }
@@ -36,6 +37,13 @@
   .seg button { font:inherit; padding:9px 14px; border-radius:10px; border:2px solid var(--line); background:#0f1530; color:var(--fg); cursor:pointer; }
   .seg button.on { border-color:var(--acc); background:rgba(255,207,63,.12); color:var(--acc); font-weight:700; }
   #pend { display:none; color:var(--acc); font-size:14px; }
+  .pill.warn { background:rgba(255,207,63,.15); color:var(--acc); }
+  .note { color:var(--acc); font-size:14px; margin-top:6px; display:none; }
+  #logoPrev { max-width:220px; max-height:90px; display:none; background:#0f1530; border-radius:8px; padding:6px; }
+  .lr .code { color:var(--acc); font-weight:800; letter-spacing:2px; margin-left:auto; }
+  .lr .code + span { margin-left:12px !important; }
+  #prizes { display:grid; gap:4px; max-height:260px; overflow:auto; }
+  #loud { margin-top:10px; color:var(--acc); font-size:15px; }
   #lead { display:grid; gap:4px; margin-top:16px; }
   .lr { display:flex; gap:10px; padding:6px 10px; background:#0f1530; border-radius:8px; }
   .lr b { width:24px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
@@ -57,7 +65,7 @@
 </head>
 <body>
 <header>
-  <h1>Кто <b>громче?</b> — пульт</h1>
+  <h1>🎄 Новогодний <b>крик</b> — пульт</h1>
   <span class="pill" id="conn">Нет связи…</span>
   <span class="pill bad" id="tvState">Экран ТВ не открыт</span>
   <span class="sp"></span>
@@ -82,6 +90,13 @@
       </div>
       <div id="tvTip"></div>
       <div id="lead"></div>
+      <div id="loud"></div>
+    </section>
+
+    <section class="card">
+      <h2>Призёры и коды призов</h2>
+      <div id="prizes"><div class="mut">Появятся после первого раунда. Призёр показывает код на телефоне — сверьте с этим списком.</div></div>
+      <button class="danger" id="bPrClear" style="display:none">Очистить список</button>
     </section>
 
     <section class="card">
@@ -99,8 +114,23 @@
         <div><div class="name">Чувствительность микрофонов</div>
           <div class="seg" data-k="sens"><button data-v="low">Низкая — зал очень шумный</button><button data-v="normal">Обычная</button>
             <button data-v="high">Высокая — зал тихий</button></div></div>
+        <div><div class="name">Подсчёт <span>— «громче зала» не даёт очков за общий шум, честнее для большого зала</span></div>
+          <div class="seg" data-k="mode"><button data-v="hall">Громче зала (честно)</button><button data-v="normal">Обычный</button></div></div>
+        <div><div class="name">Звук <span>— отсчёт, гонг, колокольчики, фанфары</span></div>
+          <div class="seg" data-k="sound"><button data-v="tv">На экране ТВ</button><button data-v="host">На этом ноутбуке</button>
+            <button data-v="off">Выключен</button><button id="bSnd" style="border-style:dashed">▶ Проверить звук</button></div>
+          <div class="note" id="sndNote"></div></div>
+        <div><div class="name">Логотип компании <span>— на стартовом экране и экране победителя</span></div>
+          <div class="row" style="margin-top:6px;align-items:center">
+            <img id="logoPrev" alt="">
+            <button class="sec" id="bLogo">Загрузить логотип…</button>
+            <button class="sec" id="bLogoDel" style="display:none">Убрать</button>
+            <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+          </div>
+          <div class="note" id="logoNote"></div></div>
       </div>
     </section>
+
   </div>
 
   <aside class="card" style="align-self:start">
@@ -108,7 +138,7 @@
     <input type="search" id="q" placeholder="Найти имя…">
     <div id="list"></div>
     <button class="danger" id="bClear">Удалить всех игроков</button>
-    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия.</p>
+    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия (сбрасывает и рекорд вечера).</p>
   </aside>
 </div>
 
@@ -120,15 +150,18 @@
   <div id="keyErr" style="color:var(--bad)"></div>
 </form></div>
 
+<script src="/sfx.js"></script>
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
+SFX.setEnabled(() => st.settings.sound === 'host');
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
 const fromUrl = new URLSearchParams(location.search).get('key');
 let key = fromUrl || localStorage.getItem('kg_key') || '';
 if (fromUrl) history.replaceState(null, '', location.pathname);   // ключ не остаётся в адресной строке
 
 let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map();
-let elBase = 0, elAt = 0, tvCount = 0, tvWin = null;
+let elBase = 0, elAt = 0, tvCount = 0, tvSnd = 0, tvWin = null;
 const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
 
 function askKey(err) {
@@ -163,7 +196,14 @@ function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(O
 setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"hb"}'); }, 45000);
 
 function on(m) {
-  if (m.t === 'welcome') localStorage.setItem('kg_key', key);
+  SFX.handle(m);
+  if (m.t === 'welcome') {
+    localStorage.setItem('kg_key', key);
+    // сервер мог перезапуститься и забыть логотип — загружаем его снова из памяти пульта
+    const saved = localStorage.getItem('kg_logo');
+    if (!m.logoVer && saved) fetch(saved).then((r) => r.blob()).then((b) => uploadLogo(b, true)).catch(() => {});
+    showLogo(saved);
+  }
   if (m.t === 'state') {
     st = m;
     if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
@@ -184,18 +224,18 @@ function on(m) {
     $('bView').textContent = 'Вид гонки: ' + (m.view === 'grid' ? 'сетка с именами' : 'полосы');
     const cfg = m.pending || m.settings;
     for (const seg of document.querySelectorAll('.seg')) {
-      for (const btn of seg.children) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
+      for (const btn of seg.children) if (btn.dataset.v) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
     }
     $('pend').style.display = m.pending ? 'inline' : 'none';
-    if (m.phase === 'lobby' || m.phase === 'countdown') $('lead').textContent = '';
+    if (m.phase === 'lobby' || m.phase === 'countdown') { $('lead').textContent = ''; $('loud').textContent = ''; }
+    tvPill();
   }
   if (m.t === 'roster') {
     roster = []; names.clear();
     for (let i = 0; i < m.p.length; i += 3) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2] }); names.set(m.p[i], m.p[i + 1]); }
     $('online').textContent = m.online; $('cnt').textContent = m.total;
-    tvCount = m.tv || 0;
-    $('tvState').className = 'pill ' + (tvCount ? 'ok' : 'bad');
-    $('tvState').textContent = tvCount ? '📺 Экран ТВ подключён' : 'Экран ТВ не открыт';
+    tvCount = m.tv || 0; tvSnd = m.tvSnd || 0;
+    tvPill();
     $('bTv').textContent = tvCount ? '📺 Открыть экран ещё раз' : '📺 Открыть экран для ТВ';
     if (tvCount) $('tvTip').style.display = 'none';
     drawList();
@@ -207,16 +247,103 @@ function on(m) {
     r.sort((x, y) => (x[2] && y[2]) ? x[2] - y[2] : (x[2] ? -1 : y[2] ? 1 : y[1] - x[1]));
     lead(r.slice(0, 5).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(x[1] / 10) + '%']));
   }
-  if (m.t === 'results') lead(m.top.slice(0, 5).map((r) => [r[1], r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%']));
+  if (m.t === 'results') {
+    lead(m.top.slice(0, 5).map((r, i) => [r[1], r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%', i < 3 ? r[4] : '']));
+    $('loud').textContent = m.loud ? '📣 Самый громкий крик раунда: ' + m.loud[0] + ' — ' + pts(m.loud[1]) + (m.newRecord ? ' — новый рекорд вечера!' : '') : '';
+    savePrizes(m);
+  }
 }
+function pts(v) { const a = v % 10, b = v % 100; return v + (a === 1 && b !== 11 ? ' балл' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? ' балла' : ' баллов'); }
+function tvPill() {
+  const el = $('tvState');
+  if (!tvCount) { el.className = 'pill bad'; el.textContent = 'Экран ТВ не открыт'; }
+  else if (st.settings.sound === 'tv' && !tvSnd) { el.className = 'pill warn'; el.textContent = '📺 Экран подключён · 🔇 щёлкните мышкой по экрану ТВ, чтобы был звук'; }
+  else { el.className = 'pill ok'; el.textContent = '📺 Экран ТВ подключён' + (st.settings.sound === 'tv' ? ' · 🔊 звук есть' : ''); }
+  const n = $('sndNote');
+  n.style.display = st.settings.sound === 'host' && !SFX.ready() ? 'block' : 'none';
+  n.textContent = 'Щёлкните мышкой где-нибудь на пульте — браузер включит звук.';
+}
+setInterval(tvPill, 1000);
+
+// ---------- призёры и коды: хранятся на этом ноутбуке ----------
+function loadPrizes() { try { return JSON.parse(localStorage.getItem('kg_prizes') || '[]'); } catch { return []; } }
+function savePrizes(m) {
+  const list = loadPrizes();
+  const rows = m.top.slice(0, 3).filter((r) => r[4]).map((r, i) => ({ place: i + 1, name: r[1], code: r[4] }));
+  const key = m.round + '|' + rows.map((r) => r.code).join(',');     // тот же раунд при переподключении не дублируем
+  if (!rows.length || list.some((x) => x.key === key)) return drawPrizes();
+  list.unshift({ key, round: m.round, at: Date.now(), rows });
+  localStorage.setItem('kg_prizes', JSON.stringify(list.slice(0, 100)));
+  drawPrizes();
+}
+function drawPrizes() {
+  const list = loadPrizes(), box = $('prizes');
+  if (!list.length) return;
+  box.textContent = '';
+  for (const g of list) {
+    const h = document.createElement('div'); h.className = 'mut'; h.style.marginTop = '6px';
+    h.textContent = 'Раунд ' + g.round; box.append(h);
+    for (const r of g.rows) {
+      const d = document.createElement('div'); d.className = 'lr';
+      const b = document.createElement('b'); b.textContent = ['🥇', '🥈', '🥉'][r.place - 1];
+      const s1 = document.createElement('span'); s1.textContent = r.name;
+      const s2 = document.createElement('span'); s2.className = 'code'; s2.textContent = r.code;
+      d.append(b, s1, s2); box.append(d);
+    }
+  }
+  $('bPrClear').style.display = '';
+}
+$('bPrClear').onclick = () => {
+  if (!confirm('Очистить список призёров и кодов?')) return;
+  localStorage.removeItem('kg_prizes');
+  $('prizes').innerHTML = '<div class="mut">Список пуст.</div>';
+  $('bPrClear').style.display = 'none';
+};
+drawPrizes();
+
+// ---------- логотип ----------
+function showLogo(url) {
+  $('logoPrev').style.display = url ? 'block' : 'none';
+  if (url) $('logoPrev').src = url;
+  $('bLogoDel').style.display = url ? 'inline-block' : 'none';
+  $('bLogo').textContent = url ? 'Заменить логотип…' : 'Загрузить логотип…';
+}
+function note(t) { const n = $('logoNote'); n.textContent = t; n.style.display = t ? 'block' : 'none'; }
+async function uploadLogo(file, silent) {
+  if (file.size > 1.4e6) { note('Файл больше 1,4 МБ. Уменьшите картинку и попробуйте снова.'); return; }
+  try {
+    const r = await fetch('/logo', { method: 'POST', headers: { 'x-key': key, 'content-type': file.type }, body: file });
+    if (!r.ok) throw new Error(r.status);
+    if (!silent) {
+      const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+      try { localStorage.setItem('kg_logo', url); } catch {}
+      showLogo(url);
+      note('Логотип на экране.');
+    }
+  } catch (e) { note('Не получилось загрузить логотип. Подойдут PNG, JPG, WEBP или SVG.'); }
+}
+$('bLogo').onclick = () => $('logoFile').click();
+$('logoFile').onchange = () => { const f = $('logoFile').files[0]; if (f) uploadLogo(f); $('logoFile').value = ''; };
+$('bLogoDel').onclick = async () => {
+  await fetch('/logo?clear=1', { method: 'POST', headers: { 'x-key': key } }).catch(() => {});
+  localStorage.removeItem('kg_logo'); showLogo(null); note('');
+};
+$('bSnd').onclick = (e) => {
+  e.stopPropagation();
+  if (st.settings.sound === 'host') SFX.test();
+  else if (st.settings.sound === 'tv') cmd('sfx');
+  else alert('Звук выключен. Выберите «На экране ТВ» или «На этом ноутбуке».');
+};
 function lead(rows) {
   const box = $('lead'); box.textContent = '';
-  rows.forEach(([n, v], i) => {
+  rows.forEach(([n, v, code], i) => {
     const d = document.createElement('div'); d.className = 'lr';
     const b = document.createElement('b'); b.textContent = i + 1;
     const s1 = document.createElement('span'); s1.textContent = n;
     const s2 = document.createElement('span'); s2.textContent = v;
-    d.append(b, s1, s2); box.append(d);
+    d.append(b, s1);
+    if (code) { const c = document.createElement('span'); c.className = 'code'; c.textContent = 'код ' + code; c.title = 'Код приза'; d.append(c); }
+    d.append(s2); box.append(d);
   });
 }
 function drawList() {
@@ -270,7 +397,7 @@ $('bClear').onclick = () => { if (confirm('Удалить всех игроко�
 $('q').oninput = drawList;
 for (const seg of document.querySelectorAll('.seg')) {
   seg.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || !b.dataset.v) return;
     const cfg = Object.assign({}, st.pending || st.settings, { [seg.dataset.k]: b.dataset.v });
     cmd('settings', { s: cfg });
   });

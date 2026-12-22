@@ -2,8 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Кто громче? — тест ботами</title>
+<title>Новогодний крик — тест ботами</title>
 <style>
   body { margin:0; background:#0b1020; color:#f3f5ff; font:17px/1.5 system-ui,"Segoe UI",Roboto,sans-serif; }
   main { max-width:620px; margin:40px auto; padding:0 20px; display:grid; gap:16px; }
@@ -60,13 +61,13 @@ function makeBot(i) {
       name: 'Бот ' + NAMES[i % NAMES.length] + ' ' + (i + 1) }));
   };
   b.ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
+    let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'denied') { document.getElementById('st').textContent = 'Неверный ключ'; stop(); return; }
     if (m.t !== 'state') return;
     phase = m.phase;
     b.target = m.settings.target;
     if (m.phase === 'race') {
-      if (b.round !== m.round) { b.round = m.round; b.score = 0; b.fin = false; }
+      if (b.round !== m.round) { b.round = m.round; b.score = 0; b.fin = false; b.pk = 0; }
       b.racing = true;
     } else b.racing = false;
   };
@@ -84,7 +85,8 @@ function step() {
     if (Math.random() < 0.08) b.burst = 1 - b.burst;
     const lv = b.burst ? 0.1 * Math.random() : Math.min(1, b.power * (0.7 + 0.4 * Math.random()));
     b.score = Math.min(100, b.score + Math.pow(lv, 1.6) * (100 / b.target) * 0.1);
-    if (send && b.ws.readyState === 1) { b.ws.send('s|' + b.round + '|' + b.score.toFixed(2)); if (b.score >= 100) b.fin = true; }
+    b.pk = Math.max(b.pk || 0, lv * 1.15);
+    if (send && b.ws.readyState === 1) { b.ws.send('s|' + b.round + '|' + b.score.toFixed(2) + '|' + lv.toFixed(2) + '|' + b.pk.toFixed(2)); if (b.score >= 100) b.fin = true; }
   }
   document.getElementById('cnt').textContent = on;
   document.getElementById('st').textContent = 'Сейчас в игре: ' + ({ lobby: 'лобби', countdown: 'отсчёт', race: 'гонка', results: 'итоги' }[phase] || phase);

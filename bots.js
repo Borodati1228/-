@@ -20,13 +20,13 @@ function bot(i) {
   let st = null, score = 0, round = -1, timer = null, fin = false;
   ws.on('open', () => { connected++; ws.send(JSON.stringify({ t: 'hello', role: 'player', id, name })); });
   ws.on('message', (d) => {
-    const m = JSON.parse(d);
+    let m; try { m = JSON.parse(d); } catch { return; }      // "n|…" — порог зала, ботам не нужен
     if (m.t !== 'state') return;
     st = m;
     clearInterval(timer);
     if (m.phase === 'race') {
       if (round !== m.round) { round = m.round; score = 0; fin = false; }
-      let t = Date.now(), lastSend = 0, burst = 0;
+      let t = Date.now(), lastSend = 0, burst = 0, pk = 0;
       timer = setInterval(() => {
         const now = Date.now(), dt = (now - t) / 1000; t = now;
         if (Math.random() < 0.04) burst = 1 - burst;                  // вдох / крик
@@ -34,7 +34,8 @@ function bot(i) {
         score = Math.min(100, score + Math.pow(lv, 1.6) * (100 / SENS_T(st)) * dt);
         if (now - lastSend > 250 && !fin) {
           lastSend = now; sent++;
-          ws.send('s|' + round + '|' + (Math.round(score * 100) / 100));
+          pk = Math.max(pk, lv * 1.15);
+          ws.send('s|' + round + '|' + (Math.round(score * 100) / 100) + '|' + lv.toFixed(2) + '|' + pk.toFixed(2));
           if (score >= 100) fin = true;
         }
       }, 50);
