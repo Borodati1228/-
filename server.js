@@ -1,11 +1,12 @@
 'use strict';
 // «Новогодний крик» (игра «Кто громче?») — сервер игры.
-// Шесть игр вечера: крик, снежная буря, бой снежками, реакция, держи ноту, общая ёлка.
+// Шесть игр вечера: крик, снежная буря, бой снежками, реакция, держи ноту, наряди ёлочку.
 // Телефоны открывают «/», экран для ТВ — «/tv», пульт ведущего — «/pult».
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -28,6 +29,8 @@ const server = http.createServer((req, res) => {
   let u;
   try { u = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }
   if (u.pathname === '/logo') return handleLogo(req, res, u);
+  if (u.pathname === '/video' && req.method === 'POST') return uploadVideo(req, res);
+  if (u.pathname.startsWith('/video/')) return serveVideo(req, res, u.pathname.slice(7));
   if (u.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     return res.end('ok ' + onlineCount() + '/' + players.size);
@@ -75,6 +78,70 @@ function handleLogo(req, res, u) {
   });
 }
 
+// ---------- видеопоздравления: гости записывают до 10 секунд, файлы лежат во временной папке ----------
+const VID_DIR = path.join(os.tmpdir(), 'kg-videos');
+try { fs.rmSync(VID_DIR, { recursive: true, force: true }); } catch {}
+fs.mkdirSync(VID_DIR, { recursive: true });
+const VID_TYPES = { 'video/webm': '.webm', 'video/mp4': '.mp4', 'video/quicktime': '.mov' };
+const VID_MAX = 8 * 1024 * 1024, VID_COUNT = 400;
+const videos = new Map();     // id видео -> { id, idx, type, size, file, st: 'new' | 'ok', at }
+function vidRow(v) {
+  const p = byIdx.get(v.idx), o = S.tree.find((x) => x.idx === v.idx);
+  return [v.id, v.idx, p ? p.name : '', v.st, o ? o.text : '', o ? o.kind : 'red'];
+}
+function vidOf(idx) { for (const v of videos.values()) if (v.idx === idx) return v; return null; }
+function removeVideo(v, notify) {
+  if (!v) return;
+  videos.delete(v.id);
+  fs.unlink(v.file, () => {});
+  toStaff({ t: 'vdel', id: v.id });
+  if (notify) { const p = byIdx.get(v.idx); if (p) send(p.ws, { t: 'vidSt', st: 'no' }); }
+}
+function uploadVideo(req, res) {
+  const fail = (code, msg) => { res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); res.end(msg); };
+  const p = players.get(String(req.headers['x-id'] || ''));
+  if (!p) { req.resume(); return fail(403, 'Сначала войдите в игру'); }
+  if (S.game !== 'tree' || S.phase !== 'race') { req.resume(); return fail(409, 'Ёлка сейчас закрыта'); }
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (!VID_TYPES[type]) { req.resume(); return fail(415, 'Этот формат видео не подходит'); }
+  const old = vidOf(p.idx);
+  if (!old && videos.size >= VID_COUNT) { req.resume(); return fail(507, 'Видеопоздравлений уже очень много'); }
+  const chunks = []; let size = 0, big = false;
+  req.on('data', (c) => { size += c.length; if (size > VID_MAX) { big = true; req.destroy(); } else chunks.push(c); });
+  req.on('end', () => {
+    if (big || !size) return fail(413, 'Видео слишком большое');
+    const id = crypto.randomBytes(8).toString('hex');
+    const file = path.join(VID_DIR, id + VID_TYPES[type]);
+    fs.writeFile(file, Buffer.concat(chunks), (err) => {
+      if (err) return fail(500, 'Не получилось сохранить видео');
+      if (old) removeVideo(old);                           // одно видео на гостя: новое заменяет старое
+      const v = { id, idx: p.idx, type, size, file, st: 'new', at: Date.now() };
+      videos.set(id, v);
+      toStaff({ t: 'vid', v: vidRow(v) });
+      send(p.ws, { t: 'vidSt', st: 'new' });
+      res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok');
+      console.log('Видео от', p.name, Math.round(size / 1024) + ' КБ');
+    });
+  });
+  req.on('error', () => {});
+}
+function serveVideo(req, res, id) {
+  const v = videos.get(id);
+  if (!v) { res.writeHead(404); return res.end(); }
+  const range = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ''));
+  const head = { 'content-type': v.type, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' };
+  if (range) {                                // браузеры просят видео кусками
+    let a = range[1] ? +range[1] : 0, b = range[2] ? +range[2] : v.size - 1;
+    if (!range[1] && range[2]) { a = Math.max(0, v.size - +range[2]); b = v.size - 1; }
+    if (a >= v.size || a > b) { res.writeHead(416, { 'content-range': 'bytes */' + v.size }); return res.end(); }
+    b = Math.min(b, v.size - 1);
+    res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${v.size}`, 'content-length': b - a + 1 });
+    return fs.createReadStream(v.file, { start: a, end: b }).pipe(res);
+  }
+  res.writeHead(200, { ...head, 'content-length': v.size });
+  fs.createReadStream(v.file).pipe(res);
+}
+
 // ---------- состояние игры ----------
 // шесть игр вечера; ведущий выбирает игру перед раундом
 const GAMES = {
@@ -83,7 +150,7 @@ const GAMES = {
   snow: { name: 'Бой снежками', team: true },
   react: { name: 'Реакция', team: false },
   note: { name: 'Держи ноту', team: false },
-  tree: { name: 'Общая ёлка', team: false },
+  tree: { name: 'Наряди ёлочку', team: false },
 };
 const NOTES = [0, 2, 4, 5, 7, 9];                    // До Ре Ми Фа Соль Ля
 const ORN = new Set(['red', 'gold', 'blue', 'star', 'bell', 'candy', 'flake', 'heart']);
@@ -263,6 +330,8 @@ function endRound() {
     broadcastState();
     toStaff({ t: 'results', ...S.results });
     toPlayers({ t: 'res', game: 'tree', count: S.tree.length });
+    const ids = [...videos.values()].filter((v) => v.st === 'ok').sort((a, b) => a.at - b.at).map((v) => v.id);
+    if (ids.length) later(() => toStaff({ t: 'vplay', ids, all: true }), 4000);   // ёлка закрыта — все видео подряд
     console.log(`Раунд ${S.round}: ёлка закрыта, игрушек ${S.tree.length}`);
     return;
   }
@@ -328,6 +397,7 @@ function removePlayer(p, why) {
   players.delete(p.id);
   byIdx.delete(p.idx);
   removeOrn(p.idx);
+  removeVideo(vidOf(p.idx));
   if (p.ws) { send(p.ws, { t: why }); p.ws.close(4001, why); p.ws = null; }
   rosterDirty = true;
 }
@@ -397,6 +467,8 @@ function onPlayerMsg(p, m) {
       S.tree.push(o);
     }
     toStaff({ t: 'orn', o: [o.id, o.idx, o.name, o.kind, o.text, o.slot] });
+    const pv = vidOf(p.idx);
+    if (pv) toStaff({ t: 'vid', v: vidRow(pv) });
     send(p.ws, { t: 'ornOk', kind, text });
   }
 }
@@ -448,10 +520,29 @@ function onStaffMsg(ws, m) {
     }
     case 'unorn': {                               // убрать игрушку с ёлки (неприличное пожелание)
       const o = removeOrn(0, +m.id);
-      if (o) { const p = byIdx.get(o.idx); if (p) send(p.ws, { t: 'ornDel' }); }
+      if (o) { const p = byIdx.get(o.idx); if (p) send(p.ws, { t: 'ornDel' }); removeVideo(vidOf(o.idx), true); }
       break;
     }
+    case 'vok': {                                 // ведущий одобрил видео
+      const v = videos.get(String(m.id));
+      if (v && v.st !== 'ok') { v.st = 'ok'; toStaff({ t: 'vid', v: vidRow(v) }); const p = byIdx.get(v.idx); if (p) send(p.ws, { t: 'vidSt', st: 'ok' }); }
+      break;
+    }
+    case 'vno': removeVideo(videos.get(String(m.id)), true); break;
+    case 'vplay': {                               // открыть шар: показать одно видео
+      const v = videos.get(String(m.id));
+      if (v && v.st === 'ok') toStaff({ t: 'vplay', ids: [v.id] });
+      break;
+    }
+    case 'vall': {                                // все одобренные видео подряд
+      const ids = [...videos.values()].filter((v) => v.st === 'ok').sort((a, b) => a.at - b.at).map((v) => v.id);
+      if (ids.length) toStaff({ t: 'vplay', ids, all: true });
+      break;
+    }
+    case 'vstop': toStaff({ t: 'vstop' }); break;
+    case 'vskip': toStaff({ t: 'vskip' }); break;
     case 'cleartree':
+      for (const v of [...videos.values()]) removeVideo(v);
       S.tree = []; S.treeSlot = 0;
       toStaff({ t: 'tree', list: [] });
       toPlayers({ t: 'ornDel' });
@@ -462,6 +553,7 @@ function onStaffMsg(ws, m) {
       banned.clear();
       nextIdx = 1;
       S.record = null;
+      for (const v of [...videos.values()]) removeVideo(v);
       S.tree = []; S.treeSlot = 0;
       toStaff({ t: 'tree', list: [] });
       toLobby();
@@ -510,6 +602,7 @@ wss.on('connection', (ws) => {
         send(ws, stateMsg());
         send(ws, rosterMsg());
         send(ws, { t: 'tree', list: treeList() });
+        send(ws, { t: 'vids', list: [...videos.values()].map(vidRow) });
         if (S.results) send(ws, { t: 'results', ...S.results });
         return;
       }
@@ -537,6 +630,8 @@ wss.on('connection', (ws) => {
       send(ws, stateMsg());
       const o = S.tree.find((x) => x.idx === me.idx);
       if (o) send(ws, { t: 'ornOk', kind: o.kind, text: o.text });
+      const mv = vidOf(me.idx);
+      if (mv) send(ws, { t: 'vidSt', st: mv.st });
       if (S.phase === 'results' && S.results && S.results.game !== 'tree') {
         if (S.results.team) {
           const list = ranked([...players.values()].filter((p) => p.team === S.results.team.win));
@@ -550,6 +645,10 @@ wss.on('connection', (ws) => {
     }
     if (role === 'player') { if (players.get(me.id) === me) onPlayerMsg(me, m); }
     else if (m.t === 'aud') { ws.audOk = !!m.ok; rosterDirty = true; }    // экран сообщает, включён ли у него звук
+    else if (m.t === 'vnow' && role === 'screen') {                          // экран сообщает, какое видео сейчас идёт
+      const v = videos.get(String(m.id || ''));
+      toStaff({ t: 'vnow', id: v ? v.id : null, name: v ? (byIdx.get(v.idx) || {}).name || '' : '', i: m.i | 0, n: m.n | 0, muted: !!m.muted });
+    }
     else onStaffMsg(ws, m);
   });
 

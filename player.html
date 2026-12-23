@@ -97,6 +97,16 @@
   .orns { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; width:100%; max-width:360px; }
   .orns button { font-size:34px; padding:10px 0; background:#0f3021; box-shadow:0 0 0 2px #24543d inset; }
   .orns button.on { background:#1c5238; box-shadow:0 0 0 3px var(--acc) inset; }
+  /* видеопоздравление */
+  .recBox { position:relative; width:min(84vw, 46vh); aspect-ratio:3/4; border-radius:22px; overflow:hidden; background:#000;
+    box-shadow:0 0 0 3px var(--acc); }
+  .recBox video { width:100%; height:100%; object-fit:cover; display:block; }
+  #recCam { transform:scaleX(-1); }
+  .recTime { position:absolute; top:10px; right:12px; font-weight:800; font-size:24px; background:rgba(0,0,0,.55); padding:4px 12px; border-radius:20px; }
+  .recTime.on { background:#d62839; }
+  #vRec { gap:12px; padding-top:20px; }
+  #vRec button { max-width:330px; }
+  .vidSt { font-size:16px; }
 </style>
 </head>
 <body>
@@ -189,7 +199,7 @@
 </section>
 
 <section class="v" id="vTree">
-  <div class="ribbon">ОБЩАЯ ЁЛКА</div>
+  <div class="ribbon">НАРЯДИ ЁЛОЧКУ</div>
   <div id="trForm" style="display:grid;gap:14px;justify-items:center;width:100%">
     <p>Выберите игрушку:</p>
     <div class="orns" id="trOrns"></div>
@@ -198,11 +208,30 @@
   </div>
   <div id="trDone" style="display:none;gap:14px;justify-items:center">
     <div style="font-size:90px;line-height:1" id="trIcon">🔴</div>
-    <div class="win">Ваша игрушка на ёлке!</div>
+    <div class="win">Ваш шар на ёлке!</div>
     <p class="mut" id="trWish"></p>
-    <p>Найдите её на большом экране</p>
-    <button class="sec" id="trEdit">Изменить</button>
+    <div class="card" style="display:grid;gap:12px;justify-items:center">
+      <p class="vidSt" id="vidMsg">🎥 Запишите видеопоздравление коллегам — до 10 секунд. Ведущий покажет его на большом экране.</p>
+      <button id="vidRec">🎥 Записать видео</button>
+    </div>
+    <button class="sec" id="trEdit">Изменить пожелание</button>
   </div>
+</section>
+
+<section class="v" id="vRec">
+  <div class="recBox">
+    <video id="recCam" playsinline muted autoplay></video>
+    <video id="recPlay" playsinline controls style="display:none"></video>
+    <div class="recTime" id="recTime">10</div>
+  </div>
+  <p id="recMsg">Смотрите в камеру и скажите поздравление — до 10 секунд</p>
+  <button id="recBtn">● Начать запись</button>
+  <div id="recAfter" style="display:none;gap:10px;width:100%;justify-items:center">
+    <button id="recSend">Отправить ✓</button>
+    <button class="sec" id="recAgain">Переснять</button>
+  </div>
+  <div class="meter" id="upBar" style="display:none"><i id="upFill"></i></div>
+  <button class="sec" id="recCancel">Отмена</button>
 </section>
 
 <section class="v" id="vDone">
@@ -244,7 +273,7 @@ const GAME = {
   snow: { name: 'Бой снежками', rule: 'Командная игра: проводите пальцем вверх — бросайте снежки в соперников', cd: ['Приготовьте палец', 'свайп вверх — бросок!'] },
   react: { name: 'Реакция', rule: 'Нажмите на экран, как только он станет зелёным. Раньше — фальстарт!', cd: ['Смотрите на свой телефон', 'нажмите, когда он станет зелёным'] },
   note: { name: 'Держи ноту', rule: 'Спойте ноту с экрана и тяните её ровно', cd: ['Послушайте ноту', 'и пойте её, когда начнётся раунд'], mic: true },
-  tree: { name: 'Общая ёлка', rule: 'Повесьте свою игрушку с пожеланием на общую ёлку', cd: ['', ''] },
+  tree: { name: 'Наряди ёлочку', rule: 'Повесьте шар с пожеланием на ёлку и запишите видеопоздравление', cd: ['', ''] },
 };
 const ORNS = [['red', '🔴'], ['gold', '🟡'], ['blue', '🔵'], ['star', '⭐'], ['bell', '🔔'], ['candy', '🍭'], ['flake', '❄️'], ['heart', '❤️']];
 
@@ -259,7 +288,7 @@ let myTeam = localStorage.getItem('kg_team') === '1' ? 1 : localStorage.getItem(
 
 let ws = null, joined = false, stopped = false, tries = 0, netTimer = null;
 let st = { phase: 'lobby', game: 'shout', round: 0, note: 9, settings: { target: 8, sens: 'normal' } };
-let ac = null, an = null, fbuf = null, bbuf = null, micOn = false;
+let ac = null, an = null, fbuf = null, bbuf = null, micOn = false, micStream = null;
 let level = 0, shown = 0, score = 0, sent = -1, raceRound = -1, finished = false, lastT = 0, lastSend = 0;
 let lvAcc = 0, lvN = 0, raw = 0, hallThr = 0, hot = 0, peak1 = 0, win1 = [], calOff = +(localStorage.getItem('kg_cal') || 0) || 0, calibrating = null;
 let cdTimer = null, wake = null;
@@ -317,6 +346,7 @@ async function startMic() {
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
   await ac.resume();
+  micStream = stream;
   const src = ac.createMediaStreamSource(stream);
   an = ac.createAnalyser();
   an.fftSize = 2048;
@@ -493,6 +523,106 @@ function treeDone(o) {
   $('trText').value = o.text || ''; pickOrn(o.kind);
 }
 
+// ---------- видеопоздравление: до 10 секунд с фронтальной камеры ----------
+let camStream = null, recorder = null, recChunks = [], recBlob = null, recTimer = null, recUrl = null;
+function pickMime() {
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+  for (const t of ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4']) {
+    if (MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return '';
+}
+function vidStatus(st) {
+  const m = $('vidMsg'), b = $('vidRec');
+  if (st === 'new') { m.textContent = '🎥 Видео отправлено. Ведущий посмотрит его и покажет на большом экране.'; b.textContent = '🎥 Переснять видео'; }
+  else if (st === 'ok') { m.textContent = '✅ Видео одобрено — его покажут на большом экране!'; b.textContent = '🎥 Переснять видео'; }
+  else if (st === 'no') { m.textContent = 'Ведущий не стал показывать это видео. Можно записать другое.'; b.textContent = '🎥 Записать видео'; }
+}
+function closeCam() {
+  clearTimeout(recTimer); clearInterval(recTimer);
+  if (recorder && recorder.state !== 'inactive') { recorder.onstop = null; try { recorder.stop(); } catch {} }
+  recorder = null;
+  if (camStream) camStream.getVideoTracks().forEach((t) => t.stop());     // звук микрофона не трогаем — он нужен играм
+  camStream = null;
+  if (isOn('vRec')) view(st.game === 'tree' && st.phase === 'race' ? 'vTree' : 'vWait');
+}
+function recReset() {
+  recBlob = null; if (recUrl) { URL.revokeObjectURL(recUrl); recUrl = null; }
+  $('recPlay').style.display = 'none'; $('recPlay').removeAttribute('src');
+  $('recCam').style.display = ''; $('recAfter').style.display = 'none'; $('upBar').style.display = 'none';
+  $('recBtn').style.display = ''; $('recBtn').textContent = '● Начать запись'; $('recBtn').disabled = false;
+  $('recTime').textContent = '10'; $('recTime').classList.remove('on'); $('recTime').style.display = '';
+  $('recMsg').textContent = 'Смотрите в камеру и скажите поздравление — до 10 секунд';
+}
+$('vidRec').onclick = async () => {
+  if (!window.MediaRecorder) { $('vidMsg').textContent = 'Этот телефон не умеет записывать видео в браузере. Попробуйте Chrome или Safari.'; return; }
+  recReset();
+  view('vRec');
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } },
+      audio: !(micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live')),
+    });
+    $('recCam').srcObject = camStream;
+  } catch (e) {
+    closeCam();
+    $('vidMsg').textContent = e.name === 'NotAllowedError'
+      ? 'Нет доступа к камере. Нажмите «аА» или замок рядом с адресом, разрешите камеру и попробуйте снова.'
+      : 'Не получилось включить камеру.';
+  }
+};
+$('recBtn').onclick = () => {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  if (!camStream) return;
+  const audio = micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live') ? micStream.getAudioTracks() : camStream.getAudioTracks();
+  const ms = new MediaStream([...camStream.getVideoTracks(), ...audio]);
+  const mime = pickMime();
+  try { recorder = new MediaRecorder(ms, Object.assign({ videoBitsPerSecond: 650000, audioBitsPerSecond: 64000 }, mime ? { mimeType: mime } : {})); }
+  catch { recorder = new MediaRecorder(ms); }
+  recChunks = [];
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    clearInterval(recTimer);
+    const type = (recorder.mimeType || mime || 'video/webm').split(';')[0];
+    recBlob = new Blob(recChunks, { type });
+    recUrl = URL.createObjectURL(recBlob);
+    $('recCam').style.display = 'none';
+    const pv = $('recPlay'); pv.src = recUrl; pv.style.display = ''; pv.play().catch(() => {});
+    $('recBtn').style.display = 'none'; $('recAfter').style.display = 'grid';
+    $('recTime').classList.remove('on'); $('recTime').style.display = 'none';
+    $('recMsg').textContent = 'Посмотрите, что получилось';
+  };
+  recorder.start(500);
+  let left = 10;
+  $('recTime').textContent = left; $('recTime').classList.add('on');
+  $('recBtn').textContent = '■ Остановить';
+  $('recMsg').textContent = 'Идёт запись — говорите!';
+  recTimer = setInterval(() => {
+    left--; $('recTime').textContent = Math.max(0, left);
+    if (left <= 0 && recorder && recorder.state === 'recording') recorder.stop();
+  }, 1000);
+};
+$('recAgain').onclick = recReset;
+$('recCancel').onclick = closeCam;
+$('recSend').onclick = () => {
+  if (!recBlob) return;
+  $('recSend').disabled = true; $('recAgain').disabled = true;
+  $('upBar').style.display = ''; $('upFill').style.width = '0';
+  $('recMsg').textContent = 'Отправляю…';
+  const x = new XMLHttpRequest();
+  x.open('POST', '/video');
+  x.setRequestHeader('x-id', id);
+  x.setRequestHeader('content-type', recBlob.type || 'video/webm');
+  x.upload.onprogress = (e) => { if (e.lengthComputable) $('upFill').style.width = Math.round(e.loaded / e.total * 100) + '%'; };
+  x.onload = () => {
+    $('recSend').disabled = false; $('recAgain').disabled = false;
+    if (x.status === 200) { closeCam(); vidStatus('new'); }
+    else { $('recMsg').textContent = x.responseText || 'Не получилось отправить. Попробуйте ещё раз.'; $('upBar').style.display = 'none'; }
+  };
+  x.onerror = () => { $('recSend').disabled = false; $('recAgain').disabled = false; $('recMsg').textContent = 'Нет связи. Попробуйте отправить ещё раз.'; $('upBar').style.display = 'none'; };
+  x.send(recBlob);
+};
+
 // ---------- 20 раз в секунду: замеры, набор очков, отправка ----------
 setInterval(() => {
   const now = performance.now();
@@ -643,6 +773,7 @@ function onMsg(m) {
       showNext();
       $('ntName').textContent = NOTE_RU[m.note] || 'Ля';
       if (m.phase !== 'race' && m.phase !== 'results') confetti(false);
+      if (!(m.game === 'tree' && m.phase === 'race')) closeCam();
       if (m.phase === 'lobby') { score = 0; sent = -1; finished = false; view('vWait'); }
       else if (m.phase === 'countdown') countdown(m.cd);
       else if (m.phase === 'race') {
@@ -658,7 +789,7 @@ function onMsg(m) {
         $('shout').textContent = finished ? 'ФИНИШ!' : 'КРИЧИ!';
         $('place').innerHTML = '&nbsp;'; $('ntPlace').innerHTML = '&nbsp;';
         if (prev !== 'race' && navigator.vibrate && m.game !== 'react') navigator.vibrate(120);
-        view(raceView());
+        if (!(isOn('vRec') && m.game === 'tree')) view(raceView());
         if (m.game === 'react') $('vReact').className = 'v on ' + (rk.state === 'idle' ? 'ready' : rk.state);
       } else if (m.phase === 'results') {
         if (!isOn('vDone')) {
@@ -688,8 +819,10 @@ function onMsg(m) {
       else reactShow('false', 'Не успели', 'Ждите следующую попытку');
       break;
     case 'ornOk': treeDone(m); break;
+    case 'vidSt': vidStatus(m.st); break;
     case 'ornDel':
       $('trForm').style.display = 'grid'; $('trDone').style.display = 'none'; $('trText').value = '';
+      vidStatus('no'); $('vidMsg').textContent = '🎥 Запишите видеопоздравление коллегам — до 10 секунд. Ведущий покажет его на большом экране.';
       break;
     case 'res': showRes(m); break;
     case 'kicked':

@@ -54,6 +54,18 @@
   .wish { display:flex; gap:10px; align-items:flex-start; padding:7px 10px; border-radius:8px; background:#0f1530; }
   .wish b { color:var(--acc); white-space:nowrap; } .wish span { flex:1; color:var(--fg); word-break:break-word; }
   .wish button { padding:0 8px; font-size:16px; background:transparent; color:var(--bad); border:0; cursor:pointer; }
+  .vrow { display:grid; gap:5px; padding:8px 10px; border-radius:8px; background:#0f1530; }
+  .vrow .top { display:flex; gap:8px; align-items:center; min-width:0; }
+  .vrow b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vrow .t { color:var(--mut); font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vrow .btns { display:flex; gap:6px; justify-content:flex-end; }
+  .wrap > * { min-width:0; }
+  .vrow em { font-style:normal; font-size:12px; font-weight:800; padding:2px 8px; border-radius:10px; white-space:nowrap; }
+  .vrow em.new { background:rgba(255,207,63,.18); color:var(--acc); } .vrow em.ok { background:rgba(63,208,138,.15); color:#3fd08a; }
+  .vrow button { font:inherit; font-size:14px; padding:4px 9px; border-radius:8px; border:1px solid var(--line); background:#131a33; color:var(--fg); cursor:pointer; }
+  .vrow button.no { color:var(--bad); }
+  #vList { display:grid; gap:4px; max-height:380px; overflow:auto; margin-top:10px; }
+  #vNow { margin:10px 0 0; color:var(--acc); font-size:15px; min-height:1.2em; }
   @media (max-width:1100px) { .games { grid-template-columns:repeat(3,1fr); } }
   #lead { display:grid; gap:4px; margin-top:16px; }
   .lr { display:flex; gap:10px; padding:6px 10px; background:#0f1530; border-radius:8px; }
@@ -87,7 +99,7 @@
         <button data-g="snow"><span>☃️</span>Бой снежками</button>
         <button data-g="react"><span>⚡</span>Реакция</button>
         <button data-g="note"><span>🎵</span>Держи ноту</button>
-        <button data-g="tree"><span>🎄</span>Общая ёлка</button>
+        <button data-g="tree"><span>🎄</span>Наряди ёлочку</button>
       </div>
       <div class="status">
         <div><div class="l">Сейчас</div><div class="v" id="phase">—</div></div>
@@ -143,12 +155,24 @@
 
   </div>
 
-  <aside style="align-self:start;display:grid;gap:18px">
+  <aside style="align-self:start;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)">
+  <section class="card" id="vidCard" style="display:none">
+    <h2>Видеопоздравления: <span id="vcnt">0</span> <span id="vnew" style="color:var(--acc);font-size:15px"></span></h2>
+    <div class="row" style="margin-top:0">
+      <button class="sec" id="bVall">🎬 Все подряд</button>
+      <button class="sec" id="bVskip">⏭ Следующее</button>
+      <button class="sec" id="bVstop">■ Стоп</button>
+    </div>
+    <div id="vNow"></div>
+    <video id="vPrev" controls playsinline style="display:none;width:100%;max-height:320px;border-radius:12px;background:#000;margin-top:10px"></video>
+    <div id="vList"></div>
+    <p class="hint">Новое видео сначала посмотрите и одобрите — тогда шар на ёлке получит значок ▶. «На экран» — раскрыть шар и показать видео на ТВ. Когда закроете ёлку, все видео пойдут подряд сами.</p>
+  </section>
   <section class="card" id="treeCard" style="display:none">
     <h2>Пожелания на ёлке: <span id="wcnt">0</span></h2>
     <div id="wishes"></div>
     <button class="danger" id="bTreeClear">Очистить ёлку</button>
-    <p class="hint">✕ — убрать игрушку с неприличным пожеланием.</p>
+    <p class="hint">✕ — убрать шар с неприличным пожеланием (вместе с его видео).</p>
   </section>
   <section class="card">
     <h2>Игроки: <span id="cnt">0</span></h2>
@@ -162,7 +186,7 @@
 
 
 <!-- экран ТВ внутри этого окна: при нажатии «Экран на телевизор» окно уходит во весь экран на второй монитор -->
-<iframe id="tvFrame" title="Экран ТВ" style="display:none;position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:#071a11"></iframe>
+<iframe id="tvFrame" title="Экран ТВ" allow="autoplay; fullscreen" style="display:none;position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:#071a11"></iframe>
 <div id="tvBack" style="display:none;position:fixed;right:16px;bottom:16px;z-index:60;gap:10px">
   <button class="sec" id="bTvFs" style="flex:none">⛶ Снова во весь экран</button>
   <button class="sec" id="bTvBack" style="flex:none">↩ Вернуть пульт в это окно</button>
@@ -241,6 +265,7 @@ function on(m) {
     $('tgHint').textContent = { shout: '— сколько секунд кричать на полной громкости до финиша', note: '— сколько секунд тянуть ноту ровно до финиша',
       storm: '— чем длиннее, тем дольше трясти до снеговика', snow: '— насколько нужно перебросать соперников, чтобы победить' }[g] || '';
     $('treeCard').style.display = g === 'tree' || TREE.size ? '' : 'none';
+    $('vidCard').style.display = g === 'tree' || VIDS.size ? '' : 'none';
     teamsLine();
     $('bQr').disabled = m.phase === 'lobby' || m.phase === 'countdown' || m.phase === 'race';
     $('bClear').disabled = m.phase === 'race' || m.phase === 'countdown';
@@ -281,6 +306,12 @@ function on(m) {
   if (m.t === 'tree') { TREE.clear(); for (const a of m.list) TREE.set(a[0], a); drawWishes(); }
   if (m.t === 'orn') { TREE.set(m.o[0], m.o); drawWishes(); SFX.chime(); }
   if (m.t === 'unorn') { TREE.delete(m.id); drawWishes(); }
+  if (m.t === 'vids') { VIDS.clear(); for (const r of m.list) VIDS.set(r[0], r); drawVids(); }
+  if (m.t === 'vid') { const isNew = !VIDS.has(m.v[0]); VIDS.set(m.v[0], m.v); drawVids(); if (isNew) SFX.chime(); }
+  if (m.t === 'vdel') { VIDS.delete(m.id); if ($('vPrev').dataset.id === m.id) { $('vPrev').pause(); $('vPrev').style.display = 'none'; } drawVids(); }
+  if (m.t === 'vnow') {
+    $('vNow').textContent = m.id ? '▶ На экране: ' + m.name + (m.n > 1 ? ' (' + m.i + ' из ' + m.n + ')' : '') + (m.muted ? ' · 🔇 без звука — щёлкните мышкой по экрану ТВ' : '') : '';
+  }
   if (m.t === 'results' && m.game === 'tree') { lead([['🎄 Игрушек на ёлке', String(m.count)]]); }
   else if (m.t === 'results') {
     const valOf = (r) => m.game === 'react' ? (r[2] >= 1000 ? '—' : (r[2] / 1000).toFixed(3).replace('.', ',') + ' с')
@@ -293,8 +324,38 @@ function on(m) {
       : m.best ? '⚡ Самая быстрая реакция: ' + m.best[0] + ' — ' + (m.best[1] / 1000).toFixed(3).replace('.', ',') + ' с' : '';
   }
 }
-const GN = { shout: 'Новогодний крик', storm: 'Снежная буря', snow: 'Бой снежками', react: 'Реакция', note: 'Держи ноту', tree: 'Общая ёлка' };
+const GN = { shout: 'Новогодний крик', storm: 'Снежная буря', snow: 'Бой снежками', react: 'Реакция', note: 'Держи ноту', tree: 'Наряди ёлочку' };
 const TREE = new Map();
+const VIDS = new Map();        // id -> [id, idx, имя, статус, пожелание, шар]
+function drawVids() {
+  const box = $('vList'); box.textContent = '';
+  const list = [...VIDS.values()];
+  const fresh = list.filter((r) => r[3] !== 'ok').length;
+  $('vcnt').textContent = list.length;
+  $('vnew').textContent = fresh ? '· новых: ' + fresh : '';
+  if (list.length) $('vidCard').style.display = '';
+  // сначала новые (их нужно проверить), потом одобренные
+  list.sort((a, b) => (a[3] === 'ok') - (b[3] === 'ok')).forEach((r) => {
+    const d = document.createElement('div'); d.className = 'vrow';
+    const st = document.createElement('em'); st.className = r[3] === 'ok' ? 'ok' : 'new'; st.textContent = r[3] === 'ok' ? 'на ёлке' : 'новое';
+    const nm = document.createElement('b'); nm.textContent = r[2] || 'Гость';
+    const tx = document.createElement('div'); tx.className = 't'; tx.textContent = r[4] || '(без пожелания)';
+    const top = document.createElement('div'); top.className = 'top'; top.append(st, nm);
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const pv = document.createElement('button'); pv.textContent = '👁 Посмотреть'; pv.title = 'Посмотреть здесь, на пульте';
+    pv.onclick = () => { const v = $('vPrev'); v.dataset.id = r[0]; v.src = '/video/' + r[0]; v.style.display = ''; v.play().catch(() => {}); };
+    btns.append(pv);
+    if (r[3] !== 'ok') { const ok = document.createElement('button'); ok.textContent = '✓ Одобрить'; ok.title = 'Одобрить'; ok.onclick = () => cmd('vok', { id: r[0] }); btns.append(ok); }
+    else { const pl = document.createElement('button'); pl.textContent = '▶ На экран'; pl.onclick = () => cmd('vplay', { id: r[0] }); btns.append(pl); }
+    const no = document.createElement('button'); no.className = 'no'; no.textContent = '✕'; no.title = 'Удалить видео';
+    no.onclick = () => { if (confirm('Удалить видео «' + (r[2] || 'Гость') + '»?')) cmd('vno', { id: r[0] }); };
+    btns.append(no);
+    d.append(top, tx, btns); box.append(d);
+  });
+}
+$('bVall').onclick = () => cmd('vall');
+$('bVskip').onclick = () => cmd('vskip');
+$('bVstop').onclick = () => cmd('vstop');
 let teams = [0, 0];
 function teamsLine() {
   const el = $('teamsLine');

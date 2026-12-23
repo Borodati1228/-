@@ -113,6 +113,7 @@ function onMsg(m) {
         teamV = [0, 0]; teamTarget = [0, 0]; tlv = [0, 0]; frontV = frontT = 50; lastThrown = null;
         SHOTS.length = 0; SPLATS.length = 0; BLIZ[0].length = 0; BLIZ[1].length = 0;
         RX = { k: m.rk || 0, n: 3, mode: 'ready', goAt: 0, res: null, at: 0 };
+        if (m.game !== 'tree') vpStop(true);
       }
       if (m.phase === 'lobby' || m.phase === 'countdown') { if (prev !== m.phase) resetScores(); results = null; }
       if (m.phase === 'countdown') cdEnd = performance.now() + (m.cd || 0);
@@ -151,6 +152,12 @@ function onMsg(m) {
       break;
     case 'orn': addOrn(m.o, true); SFX.chime(); break;
     case 'unorn': TREE_ITEMS.delete(m.id); treeFeed = treeFeed.filter((o) => o.id !== m.id); if (spot && spot.id === m.id) spot = null; break;
+    case 'vids': VIDS.clear(); for (const r of m.list) setVid(r); break;
+    case 'vid': setVid(m.v); break;
+    case 'vdel': VIDS.delete(m.id); if (VP && VP.id === m.id) vpNext(); break;
+    case 'vplay': vpStart(m.ids, m.all); break;
+    case 'vstop': vpStop(); break;
+    case 'vskip': if (VP) vpNext(); break;
     case 'sfxtest': if (st.settings.sound === 'tv') SFX.test(); break;
   }
 }
@@ -761,7 +768,7 @@ const GAME_INFO = {
   snow: { name: 'Бой снежками', rule: 'свайп вверх по телефону — бросок в команду соперников', cd: 'Готовьте снежки!', go: 'БРОСАЙТЕ!' },
   react: { name: 'Реакция', rule: 'нажмите, когда телефон станет зелёным. Раньше — фальстарт!', cd: 'Смотрите на свой телефон!', go: '' },
   note: { name: 'Держи ноту', rule: 'спойте ноту и тяните её ровно', cd: 'Послушайте ноту!', go: 'ПОЙТЕ!' },
-  tree: { name: 'Общая ёлка', rule: 'повесьте игрушку с пожеланием на общую ёлку', cd: '', go: '' },
+  tree: { name: 'Наряди ёлочку', rule: 'повесьте шар с пожеланием и запишите видеопоздравление', cd: '', go: '' },
 };
 const NOTE_RU = ['ДО', 'ДО♯', 'РЕ', 'РЕ♯', 'МИ', 'ФА', 'ФА♯', 'СОЛЬ', 'СОЛЬ♯', 'ЛЯ', 'ЛЯ♯', 'СИ'];
 const TEAM_NAME = ['КРАСНЫЕ', 'ЗЕЛЁНЫЕ'], TEAM_COL = ['#e63946', '#3fd07a'], TEAM_DARK = ['#8e1b26', '#1d6b3c'];
@@ -1061,12 +1068,20 @@ function drawTreeGame(now, dt, final) {
       ctx.globalAlpha = g; ctx.drawImage(GLOW[1], x - 50, y - 50, 100, 100); ctx.globalAlpha = 1;
     }
     const sz = 50 * sc2;
+    const hasVid = vidIdx.has(o.idx);
+    if (hasVid) { ctx.globalAlpha = 0.55 + 0.25 * Math.sin(now / 400 + o.slot); ctx.drawImage(GLOW[1], x - 44, y - 44, 88, 88); ctx.globalAlpha = 1; }
     ctx.drawImage(ORN_SPR[o.kind] || ORN_SPR.red, x - sz / 2, y - sz / 2 - 2, sz, sz);
+    if (hasVid) {                                     // на шаре есть видеопоздравление
+      ctx.beginPath(); ctx.arc(x + 15, y + 13, 11, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + 12, y + 7); ctx.lineTo(x + 21, y + 13); ctx.lineTo(x + 12, y + 19); ctx.closePath(); ctx.fillStyle = C.red; ctx.fill();
+    }
+    ornPos.set(o.idx, [x, y]);
   }
   // слева — название и счётчик, справа — пожелания
-  title(final ? 'НАША ЁЛКА!' : 'ОБЩАЯ ЁЛКА', 250, 190, 60);
-  text('игрушек на ёлке', 250, 260, f(30, 600), C.mut, 'center');
+  title(final ? 'НАША ЁЛКА!' : 'НАРЯДИ ЁЛОЧКУ', 250, 190, final ? 60 : 46);
+  text('шаров на ёлке', 250, 260, f(30, 600), C.mut, 'center');
   text(String(TREE_ITEMS.size), 250, 400, f(140, 900), C.fg, 'center');
+  if (vidIdx.size) text('▶ видеопоздравлений: ' + vidIdx.size, 250, 455, f(28, 800), C.gold, 'center');
   if (!final && qrImg) {
     const qs = 250, qx = 125, qy = 520;
     rr(qx - 14, qy - 14, qs + 28, qs + 28, 18); ctx.fillStyle = '#fff'; ctx.fill();
@@ -1097,6 +1112,109 @@ function drawTreeGame(now, dt, final) {
 }
 
 
+// ---------- видеопоздравления: шар раскрывается в видео ----------
+const VIDS = new Map();          // id -> { id, idx, name, st, text, kind }
+const vidIdx = new Set();        // idx гостей, у которых есть одобренное видео
+const ornPos = new Map();        // idx -> где шар на экране
+let VP = null;                   // что сейчас показываем
+const vEl = document.createElement('video');
+vEl.playsInline = true; vEl.preload = 'auto';
+vEl.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.body.appendChild(vEl);
+function setVid(r) {
+  VIDS.set(r[0], { id: r[0], idx: r[1], name: r[2], st: r[3], text: r[4], kind: r[5] });
+  vidIdx.clear();
+  for (const v of VIDS.values()) if (v.st === 'ok') vidIdx.add(v.idx);
+}
+function vpReport() {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'vnow', id: VP && VP.mode !== 'close' ? VP.id : null, i: VP ? VP.i + 1 : 0, n: VP ? VP.ids.length : 0, muted: vEl.muted }));
+}
+function vpStart(ids, all) {
+  ids = (ids || []).filter((id) => VIDS.has(id));
+  if (!ids.length) return;
+  VP = { ids, all: !!all, i: -1 };
+  vpItem(0);
+}
+function vpItem(i) {
+  if (!VP) return;
+  if (i >= VP.ids.length) return vpStop();
+  const v = VIDS.get(VP.ids[i]);
+  if (!v) return vpItem(i + 1);
+  const pos = ornPos.get(v.idx);
+  Object.assign(VP, { i, id: v.id, v, mode: 'open', t0: performance.now(), from: pos && st.game === 'tree' ? pos : [W / 2, H / 2], aspect: 3 / 4, started: 0 });
+  vEl.src = '/video/' + v.id;
+  vEl.muted = false;
+  vEl.currentTime = 0;
+  vEl.play().catch(() => { vEl.muted = true; vEl.play().catch(() => {}); }).finally(vpReport);
+}
+function vpNext() {
+  if (!VP) return;
+  if (VP.mode === 'close') return;
+  VP.mode = 'close'; VP.t0 = performance.now();
+  vEl.pause();
+  vpReport();
+}
+function vpStop(now) {
+  vEl.pause(); vEl.removeAttribute('src'); try { vEl.load(); } catch {}
+  if (VP && !now && VP.mode !== 'close') { VP.ids = VP.ids.slice(0, VP.i + 1); VP.mode = 'close'; VP.t0 = performance.now(); }
+  else VP = null;
+  vpReport();
+}
+vEl.addEventListener('loadedmetadata', () => { if (VP && vEl.videoWidth) VP.aspect = vEl.videoWidth / vEl.videoHeight; });
+vEl.addEventListener('ended', vpNext);
+vEl.addEventListener('error', () => { if (VP && VP.mode !== 'close') vpNext(); });
+vEl.addEventListener('playing', () => { if (VP) VP.started = performance.now(); });
+// щелчок по экрану ТВ включает звук видео, если браузер запустил его без звука
+addEventListener('pointerdown', () => { if (VP && vEl.muted) { vEl.muted = false; vpReport(); } }, true);
+function drawVideo(now) {
+  const t = (now - VP.t0) / 1000;
+  if (VP.mode === 'open' && t > 0.8) VP.mode = 'play';
+  if (VP.mode === 'play' && !VP.started && t > 8) return vpNext();               // видео не загрузилось — дальше
+  if (VP.mode === 'play' && VP.started && now - VP.started > 16000) return vpNext();  // страховка: не дольше 16 с
+  let k = VP.mode === 'open' ? ease(Math.min(1, t / 0.8)) : VP.mode === 'close' ? 1 - ease(Math.min(1, t / 0.6)) : 1;
+  if (VP.mode === 'close' && t >= 0.6) {
+    const next = VP.i + 1;
+    if (next < VP.ids.length) { vpItem(next); return; }
+    VP = null; vpReport(); return;
+  }
+  // куда раскрывается: рамка видео слева, подпись справа
+  const a = VP.aspect || 0.75;
+  let fh = 860, fw = fh * a;
+  if (fw > 1040) { fw = 1040; fh = fw / a; }
+  const fx = 110 + (1040 - fw) / 2, fy = (H - fh) / 2 + 20;
+  const [ox2, oy2] = VP.from;
+  const x = ox2 + (fx - ox2 + 0) * k - 24 * (1 - k), y = oy2 + (fy - oy2) * k - 24 * (1 - k);
+  const w = 48 + (fw - 48) * k, h = 48 + (fh - 48) * k;
+  ctx.fillStyle = `rgba(4,14,9,${0.82 * k})`; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  rr(x, y, w, h, 24 + 200 * (1 - k)); ctx.clip();
+  ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
+  if (vEl.readyState >= 2 && vEl.videoWidth) {
+    const vw = vEl.videoWidth, vh = vEl.videoHeight, s = Math.max(w / vw, h / vh);
+    const sw = w / s, sh = h / s;
+    ctx.drawImage(vEl, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, y, w, h);
+  } else if (k > 0.9) text('Загрузка…', x + w / 2, y + h / 2, f(36, 700), C.mut, 'center');
+  ctx.restore();
+  ctx.lineWidth = 6; ctx.strokeStyle = C.gold; rr(x, y, w, h, 24 + 200 * (1 - k)); ctx.stroke();
+  if (k < 0.6) return;
+  ctx.globalAlpha = Math.min(1, (k - 0.6) / 0.4);
+  const cx = fx + fw + 80, cw = W - cx - 80;
+  text(VP.all ? 'ВИДЕОПОЗДРАВЛЕНИЕ ' + (VP.i + 1) + ' ИЗ ' + VP.ids.length : 'ВИДЕОПОЗДРАВЛЕНИЕ', cx, 250, f(30, 800), C.mut);
+  ctx.font = f(72, 900); text(fit(VP.v.name || 'Гость', cw), cx, 350, ctx.font, C.gold);
+  if (VP.v.text) {
+    ctx.font = f(46, 600); ctx.fillStyle = C.fg; ctx.textAlign = 'left';
+    wrap('«' + VP.v.text + '»', cw, 4).forEach((l, i) => ctx.fillText(l, cx, 450 + i * 60));
+  }
+  if (vEl.duration && isFinite(vEl.duration)) {
+    rr(cx, 820, cw, 12, 6); ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fill();
+    rr(cx, 820, cw * Math.min(1, vEl.currentTime / vEl.duration), 12, 6); ctx.fillStyle = C.gold; ctx.fill();
+  }
+  if (vEl.muted && VP.started) text('🔇 без звука — щёлкните мышкой по экрану', cx, 890, f(26, 700), '#ffb3b3');
+  ctx.drawImage(ORN_SPR[VP.v.kind] || ORN_SPR.red, cx, 930, 70, 70);
+  text('С Новым 2027 годом!', cx + 90, 978, f(34, 800), C.fg);
+  ctx.globalAlpha = 1;
+}
+
 // ---------- кадр ----------
 let last = performance.now();
 function frame(now) {
@@ -1120,6 +1238,7 @@ function frame(now) {
     if (st.phase === 'countdown') drawCountdown(now); else drawGo(now);
   }
   drawGarland(now);
+  if (VP) drawVideo(now);
   if (!connected) {
     rr(W / 2 - 260, 20, 520, 56, 28); ctx.fillStyle = '#ff6b6b'; ctx.fill();
     text('Нет связи с сервером…', W / 2, 58, f(26, 700), '#fff', 'center');
