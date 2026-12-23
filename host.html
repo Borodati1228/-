@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Новогодний крик — пульт</title>
+<style>
+  :root { --bg:#0b1020; --panel:#131a33; --line:#232c55; --fg:#f3f5ff; --mut:#8e97bd; --acc:#ffcf3f; --bad:#ff6b6b; --ok:#3fd08a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:18px; padding:14px 22px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:22px; } header h1 b { color:var(--acc); }
+  .pill { padding:6px 14px; border-radius:20px; background:#1d2550; font-size:15px; }
+  .pill.ok { background:rgba(63,208,138,.15); color:var(--ok); } .pill.bad { background:rgba(255,107,107,.15); color:var(--bad); }
+  header .sp { flex:1; }
+  header a { color:var(--mut); font-size:14px; cursor:pointer; }
+  .wrap { display:grid; gap:18px; padding:18px 22px; grid-template-columns:minmax(0,1fr) 340px; max-width:1400px; margin:0 auto; }
+  .card { background:var(--panel); border-radius:18px; padding:20px; }
+  .mut { color:var(--mut); }
+  .status { display:flex; gap:36px; align-items:flex-end; flex-wrap:wrap; margin-bottom:16px; }
+  .status .v { font-size:44px; font-weight:800; line-height:1; } .status .l { color:var(--mut); font-size:14px; margin-bottom:6px; }
+  #bMain { width:100%; font:inherit; font-size:34px; font-weight:900; letter-spacing:.5px; padding:30px; border:0; border-radius:18px;
+    cursor:pointer; background:var(--acc); color:#1a1300; transition:transform .05s; }
+  #bMain:active { transform:scale(.99); }
+  #bMain.stop { background:var(--bad); color:#fff; }
+  #bMain:disabled { background:#283166; color:var(--mut); cursor:default; }
+  .hint { color:var(--mut); font-size:14px; margin-top:8px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  button.sec { font:inherit; font-weight:700; padding:13px 18px; border-radius:12px; border:0; cursor:pointer; background:#283166; color:var(--fg); }
+  button.sec.tv { background:#1f4f86; } button.sec:disabled { opacity:.4; cursor:default; }
+  #tvTip { display:none; margin-top:12px; padding:12px 14px; border-radius:12px; background:#0f1530; color:var(--mut); font-size:14px; }
+  h2 { margin:0 0 14px; font-size:17px; color:var(--mut); font-weight:600; }
+  .set { display:grid; gap:16px; }
+  .set .name { font-weight:600; margin-bottom:6px; } .set .name span { color:var(--mut); font-weight:400; font-size:14px; }
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button { font:inherit; padding:9px 14px; border-radius:10px; border:2px solid var(--line); background:#0f1530; color:var(--fg); cursor:pointer; }
+  .seg button.on { border-color:var(--acc); background:rgba(255,207,63,.12); color:var(--acc); font-weight:700; }
+  #pend { display:none; color:var(--acc); font-size:14px; }
+  .pill.warn { background:rgba(255,207,63,.15); color:var(--acc); }
+  .note { color:var(--acc); font-size:14px; margin-top:6px; display:none; }
+  #logoPrev { max-width:220px; max-height:90px; display:none; background:#0f1530; border-radius:8px; padding:6px; }
+  #loud { margin-top:10px; color:var(--acc); font-size:15px; }
+  .games { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin-bottom:16px; }
+  .games button { font:inherit; font-size:14px; font-weight:700; padding:10px 4px; border-radius:12px; border:2px solid var(--line);
+    background:#0f1530; color:var(--fg); cursor:pointer; display:grid; gap:4px; justify-items:center; line-height:1.15; }
+  .games button span { font-size:28px; }
+  .games button.on { border-color:var(--acc); background:rgba(255,207,63,.14); color:var(--acc); }
+  .games button:disabled { opacity:.45; cursor:default; }
+  .games button.on:disabled { opacity:1; }
+  .teamsLine { font-size:15px; color:var(--mut); margin:-6px 0 12px; }
+  .teamsLine b.r { color:#ff6b7a; } .teamsLine b.g { color:#3fd08a; }
+  #wishes { display:grid; gap:4px; max-height:340px; overflow:auto; }
+  .wish { display:flex; gap:10px; align-items:flex-start; padding:7px 10px; border-radius:8px; background:#0f1530; }
+  .wish b { color:var(--acc); white-space:nowrap; } .wish span { flex:1; color:var(--fg); word-break:break-word; }
+  .wish button { padding:0 8px; font-size:16px; background:transparent; color:var(--bad); border:0; cursor:pointer; }
+  @media (max-width:1100px) { .games { grid-template-columns:repeat(3,1fr); } }
+  #lead { display:grid; gap:4px; margin-top:16px; }
+  .lr { display:flex; gap:10px; padding:6px 10px; background:#0f1530; border-radius:8px; }
+  .lr b { width:24px; color:var(--acc); } .lr span:last-child { margin-left:auto; color:var(--mut); }
+  #list { max-height:calc(100vh - 300px); overflow:auto; display:grid; gap:4px; margin-top:10px; }
+  .pl { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:8px; background:#0f1530; }
+  .pl .dot { width:9px; height:9px; border-radius:50%; background:var(--ok); flex:none; }
+  .pl.off .dot { background:#4a5384; } .pl.off .nm { color:var(--mut); }
+  .pl .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pl button { padding:2px 10px; font-size:15px; background:transparent; color:var(--bad); border:0; cursor:pointer; }
+  input[type=search] { width:100%; font:inherit; padding:10px; border-radius:10px; background:#0f1530; color:var(--fg); border:2px solid var(--line); }
+  button.danger { font:inherit; font-weight:700; padding:10px 14px; border-radius:10px; cursor:pointer; background:transparent; border:2px solid var(--bad); color:var(--bad); margin-top:12px; width:100%; }
+  #conn { display:none; }
+  @media (max-width:900px) { .wrap { grid-template-columns:1fr; } #list { max-height:50vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎄 Новогодний <b>крик</b> — пульт</h1>
+  <span class="pill" id="conn">Нет связи…</span>
+  <span class="pill bad" id="tvState">Экран ТВ не открыт</span>
+  <span class="sp"></span>
+</header>
+
+<div class="wrap">
+  <div style="display:grid;gap:18px;align-content:start">
+    <section class="card">
+      <div class="games" id="games">
+        <button data-g="shout"><span>📣</span>Новогодний крик</button>
+        <button data-g="storm"><span>🌨️</span>Снежная буря</button>
+        <button data-g="snow"><span>☃️</span>Бой снежками</button>
+        <button data-g="react"><span>⚡</span>Реакция</button>
+        <button data-g="note"><span>🎵</span>Держи ноту</button>
+        <button data-g="tree"><span>🎄</span>Общая ёлка</button>
+      </div>
+      <div class="status">
+        <div><div class="l">Сейчас</div><div class="v" id="phase">—</div></div>
+        <div><div class="l">Игроков в сети</div><div class="v" id="online">0</div></div>
+        <div><div class="l">Раунд</div><div class="v" id="round">0</div></div>
+        <div><div class="l">Осталось</div><div class="v" id="timer">—</div></div>
+      </div>
+      <div class="teamsLine" id="teamsLine"></div>
+      <button id="bMain">▶ НАЧАТЬ РАУНД</button>
+      <div class="hint" id="mainHint">Пробел на клавиатуре — то же самое</div>
+      <div class="row">
+        <button class="sec tv" id="bTv">📺 Экран на телевизор</button>
+        <button class="sec" id="bQr">Показать QR-код</button>
+        <button class="sec" id="bView">Вид гонки: полосы</button>
+      </div>
+      <div id="tvTip"></div>
+      <div id="lead"></div>
+      <div id="loud"></div>
+    </section>
+
+
+    <section class="card">
+      <h2>Настройки <span id="pend">· применятся со следующего раунда</span></h2>
+      <div class="set">
+        <div id="setTarget"><div class="name"><em id="tgName" style="font-style:normal">Длина гонки</em> <span id="tgHint">— сколько секунд кричать на полной громкости до финиша</span></div>
+          <div class="seg" data-k="target"><button data-v="5">Короткая · 5 с</button><button data-v="8">Обычная · 8 с</button>
+            <button data-v="12">Длинная · 12 с</button><button data-v="18">Очень длинная · 18 с</button></div></div>
+        <div id="setWinners"><div class="name">Раунд заканчивается <span>— когда до финиша дошли</span></div>
+          <div class="seg" data-k="winners"><button data-v="1">1 игрок</button><button data-v="3">3 игрока</button>
+            <button data-v="5">5 игроков</button><button data-v="10">10 игроков</button></div></div>
+        <div id="setLimit"><div class="name">Лимит времени <span>— если до финиша никто не дошёл</span></div>
+          <div class="seg" data-k="limit"><button data-v="30">30 с</button><button data-v="45">45 с</button><button data-v="60">1 мин</button>
+            <button data-v="90">1,5 мин</button><button data-v="120">2 мин</button></div></div>
+        <div id="setSens"><div class="name">Чувствительность микрофонов</div>
+          <div class="seg" data-k="sens"><button data-v="low">Низкая — зал очень шумный</button><button data-v="normal">Обычная</button>
+            <button data-v="high">Высокая — зал тихий</button></div></div>
+        <div id="setMode"><div class="name">Подсчёт <span>— «громче зала» не даёт очков за общий шум, честнее для большого зала</span></div>
+          <div class="seg" data-k="mode"><button data-v="hall">Громче зала (честно)</button><button data-v="normal">Обычный</button></div></div>
+        <div><div class="name">Звук <span>— отсчёт, гонг, колокольчики, фанфары</span></div>
+          <div class="seg" data-k="sound"><button data-v="host">С этого ноутбука</button><button data-v="tv">Из окна ТВ на другом компьютере</button>
+            <button data-v="off">Выключен</button><button id="bSnd" style="border-style:dashed">▶ Проверить звук</button></div>
+          <div class="note" id="sndNote"></div></div>
+        <div><div class="name">Логотип компании <span>— на стартовом экране и экране победителя</span></div>
+          <div class="row" style="margin-top:6px;align-items:center">
+            <img id="logoPrev" alt="">
+            <button class="sec" id="bLogo">Загрузить логотип…</button>
+            <button class="sec" id="bLogoDel" style="display:none">Убрать</button>
+            <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+          </div>
+          <div class="note" id="logoNote"></div></div>
+      </div>
+    </section>
+
+  </div>
+
+  <aside style="align-self:start;display:grid;gap:18px">
+  <section class="card" id="treeCard" style="display:none">
+    <h2>Пожелания на ёлке: <span id="wcnt">0</span></h2>
+    <div id="wishes"></div>
+    <button class="danger" id="bTreeClear">Очистить ёлку</button>
+    <p class="hint">✕ — убрать игрушку с неприличным пожеланием.</p>
+  </section>
+  <section class="card">
+    <h2>Игроки: <span id="cnt">0</span></h2>
+    <input type="search" id="q" placeholder="Найти имя…">
+    <div id="list"></div>
+    <button class="danger" id="bClear">Удалить всех игроков</button>
+    <p class="hint">✕ — убрать игрока с экрана, например за неприличное имя. «Удалить всех» — после репетиции, перед началом мероприятия (сбрасывает рекорд вечера и ёлку).</p>
+  </section>
+  </aside>
+</div>
+
+
+<!-- экран ТВ внутри этого окна: при нажатии «Экран на телевизор» окно уходит во весь экран на второй монитор -->
+<iframe id="tvFrame" title="Экран ТВ" style="display:none;position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:#071a11"></iframe>
+<div id="tvBack" style="display:none;position:fixed;right:16px;bottom:16px;z-index:60;gap:10px">
+  <button class="sec" id="bTvFs" style="flex:none">⛶ Снова во весь экран</button>
+  <button class="sec" id="bTvBack" style="flex:none">↩ Вернуть пульт в это окно</button>
+</div>
+<script src="/sfx.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.getElementById(s);
+SFX.setEnabled(() => st.settings.sound === 'host');
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
+localStorage.removeItem('kg_key'); localStorage.removeItem('kg_prizes');      // остатки старых версий
+
+let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map();
+let elBase = 0, elAt = 0, tvCount = 0, tvSnd = 0;
+const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
+
+
+let stopped = false;
+function connect() {
+  if (stopped) return;
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { tries = 0; $('conn').style.display = 'none'; ws.send(JSON.stringify({ t: 'hello', role: 'host' })); };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } on(m); };
+  ws.onclose = (e) => {
+    ws = null;
+    if (stopped) return;
+    $('conn').style.display = ''; $('conn').className = 'pill bad'; $('conn').textContent = 'Нет связи, переподключаюсь…';
+    tries++; setTimeout(connect, Math.min(5000, 500 * tries));
+  };
+}
+function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ t: 'cmd', c }, extra))); }
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"hb"}'); }, 45000);
+
+function on(m) {
+  SFX.handle(m);
+  if (m.t === 'welcome') {
+    // сервер мог перезапуститься и забыть логотип — загружаем его снова из памяти пульта
+    const saved = localStorage.getItem('kg_logo');
+    if (!m.logoVer && saved) fetch(saved).then((r) => r.blob()).then((b) => uploadLogo(b, true)).catch(() => {});
+    showLogo(saved);
+  }
+  if (m.t === 'state') {
+    st = m;
+    if (m.phase === 'race') { elBase = m.el || 0; elAt = performance.now(); }
+    $('phase').textContent = m.game === 'tree' && m.phase === 'race' ? 'Ёлка' : m.phase === 'race' ? 'Игра' : (PH[m.phase] || m.phase);
+    $('round').textContent = m.round;
+    const b = $('bMain');
+    b.disabled = m.phase === 'countdown';
+    b.className = m.phase === 'race' ? 'stop' : '';
+    const tree = m.game === 'tree';
+    b.textContent = tree
+      ? { lobby: '🎄 ОТКРЫТЬ ЁЛКУ', countdown: '…', race: '■ ЗАКРЫТЬ ЁЛКУ', results: '▶ ОТКРЫТЬ ЁЛКУ СНОВА' }[m.phase]
+      : { lobby: '▶ НАЧАТЬ: ' + GN[m.game].toUpperCase(), countdown: 'ОТСЧЁТ 3-2-1…', race: '■ ОСТАНОВИТЬ РАУНД', results: '▶ ЕЩЁ РАУНД: ' + GN[m.game].toUpperCase() }[m.phase];
+    $('mainHint').textContent = tree ? {
+      lobby: 'Гости выбирают игрушку и пишут пожелание. Ёлка открыта, пока вы её не закроете.',
+      race: 'Игрушки появляются на экране. Неприличные пожелания убирайте ✕ справа.',
+      results: 'На экране готовая ёлка с салютом. Выберите следующую игру сверху.',
+    }[m.phase] || '' : {
+      lobby: 'Выберите игру сверху и жмите. Пробел — то же самое.',
+      countdown: 'Идёт отсчёт на экране.',
+      race: m.game === 'react' ? 'Три попытки подряд, раунд закончится сам.' : 'Раунд закончится сам, когда кто-то победит или кончится время.',
+      results: 'На экране победитель и пьедестал. Можно ещё раунд, другую игру сверху или «Показать QR-код».',
+    }[m.phase];
+    for (const gb of $('games').children) { gb.classList.toggle('on', gb.dataset.g === m.game); gb.disabled = m.phase === 'race' || m.phase === 'countdown'; }
+    const g = m.game;
+    $('setTarget').style.display = g === 'react' || g === 'tree' ? 'none' : '';
+    $('setLimit').style.display = g === 'react' || g === 'tree' ? 'none' : '';
+    $('setWinners').style.display = g === 'shout' || g === 'note' ? '' : 'none';
+    $('setSens').style.display = g === 'shout' ? '' : 'none';
+    $('setMode').style.display = g === 'shout' ? '' : 'none';
+    $('bView').style.display = g === 'shout' || g === 'note' ? '' : 'none';
+    $('tgName').textContent = g === 'snow' ? 'Сложность боя' : 'Длина гонки';
+    [...document.querySelectorAll('.seg[data-k=target] button')].forEach((btn, i) => {
+      btn.textContent = g === 'snow' ? ['Лёгкая', 'Обычная', 'Трудная', 'Очень трудная'][i] : ['Короткая · 5 с', 'Обычная · 8 с', 'Длинная · 12 с', 'Очень длинная · 18 с'][i];
+    });
+    $('tgHint').textContent = { shout: '— сколько секунд кричать на полной громкости до финиша', note: '— сколько секунд тянуть ноту ровно до финиша',
+      storm: '— чем длиннее, тем дольше трясти до снеговика', snow: '— насколько нужно перебросать соперников, чтобы победить' }[g] || '';
+    $('treeCard').style.display = g === 'tree' || TREE.size ? '' : 'none';
+    teamsLine();
+    $('bQr').disabled = m.phase === 'lobby' || m.phase === 'countdown' || m.phase === 'race';
+    $('bClear').disabled = m.phase === 'race' || m.phase === 'countdown';
+    $('bView').textContent = 'Вид гонки: ' + (m.view === 'grid' ? 'сетка с именами' : 'полосы');
+    const cfg = m.pending || m.settings;
+    for (const seg of document.querySelectorAll('.seg')) {
+      for (const btn of seg.children) if (btn.dataset.v) btn.classList.toggle('on', String(cfg[seg.dataset.k]) === btn.dataset.v);
+    }
+    $('pend').style.display = m.pending ? 'inline' : 'none';
+    if (m.phase === 'lobby' || m.phase === 'countdown') { $('lead').textContent = ''; $('loud').textContent = ''; }
+    tvPill();
+  }
+  if (m.t === 'roster') {
+    roster = []; names.clear();
+    for (let i = 0; i < m.p.length; i += 4) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2], team: m.p[i + 3] }); names.set(m.p[i], m.p[i + 1]); }
+    teams = m.teams || [0, 0]; teamsLine();
+    $('online').textContent = m.online; $('cnt').textContent = m.total;
+    tvCount = m.tv || 0; tvSnd = m.tvSnd || 0;
+    tvPill();
+    $('bTv').textContent = COMPANION || tvCount ? '⛶ Развернуть экран ТВ' : '📺 Экран на телевизор';
+    if (tvCount) $('tvTip').style.display = 'none';
+    drawList();
+  }
+  if (m.t === 'sc' && m.team) {
+    elBase = m.el; elAt = performance.now();
+    const tl = st.game === 'snow'
+      ? [['🔴 Красные', (m.thrown || [0, 0])[0] + ' бросков'], ['🟢 Зелёные', (m.thrown || [0, 0])[1] + ' бросков'], ['Линия фронта', Math.round(m.front) + '% у красных']]
+      : [['🔴 Красные', Math.floor(m.team[0]) + '%'], ['🟢 Зелёные', Math.floor(m.team[1]) + '%']];
+    lead(tl);
+  } else if (m.t === 'sc') {
+    elBase = m.el; elAt = performance.now();
+    const a = m.p, r = [];
+    for (let i = 0; i < a.length; i += 3) r.push([a[i], a[i + 1], a[i + 2]]);
+    r.sort((x, y) => (x[2] && y[2]) ? x[2] - y[2] : (x[2] ? -1 : y[2] ? 1 : y[1] - x[1]));
+    lead(r.slice(0, 5).map((x) => [names.get(x[0]) || '?', x[2] ? (x[2] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(x[1] / 10) + '%']));
+  }
+  if (m.t === 'rres') lead(m.top.slice(0, 5).map((r) => [r[1], (r[2] / 1000).toFixed(3).replace('.', ',') + ' с']).concat([['Попытка ' + m.k + ' из ' + m.n, 'фальстартов: ' + m.fs]]));
+  if (m.t === 'tree') { TREE.clear(); for (const a of m.list) TREE.set(a[0], a); drawWishes(); }
+  if (m.t === 'orn') { TREE.set(m.o[0], m.o); drawWishes(); SFX.chime(); }
+  if (m.t === 'unorn') { TREE.delete(m.id); drawWishes(); }
+  if (m.t === 'results' && m.game === 'tree') { lead([['🎄 Игрушек на ёлке', String(m.count)]]); }
+  else if (m.t === 'results') {
+    const valOf = (r) => m.game === 'react' ? (r[2] >= 1000 ? '—' : (r[2] / 1000).toFixed(3).replace('.', ',') + ' с')
+      : m.game === 'storm' ? pts(Math.round(r[2] / 10)) : m.game === 'snow' ? Math.round(r[2] / 10) + ' бросков'
+      : r[3] ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' с' : Math.floor(r[2] / 10) + '%';
+    const rows = m.top.slice(0, 5).map((r) => [r[1], valOf(r)]);
+    if (m.team) rows.unshift(['🏆 Победили ' + (m.team.win ? 'Зелёные' : 'Красные'), '']);
+    lead(rows);
+    $('loud').textContent = m.loud ? '📣 Самый громкий крик раунда: ' + m.loud[0] + ' — ' + pts(m.loud[1]) + (m.newRecord ? ' — новый рекорд вечера!' : '')
+      : m.best ? '⚡ Самая быстрая реакция: ' + m.best[0] + ' — ' + (m.best[1] / 1000).toFixed(3).replace('.', ',') + ' с' : '';
+  }
+}
+const GN = { shout: 'Новогодний крик', storm: 'Снежная буря', snow: 'Бой снежками', react: 'Реакция', note: 'Держи ноту', tree: 'Общая ёлка' };
+const TREE = new Map();
+let teams = [0, 0];
+function teamsLine() {
+  const el = $('teamsLine');
+  if (st.game !== 'storm' && st.game !== 'snow') { el.textContent = ''; return; }
+  el.innerHTML = 'Команды: <b class="r">Красные ' + teams[0] + '</b> · <b class="g">Зелёные ' + teams[1] + '</b>' +
+    (Math.abs(teams[0] - teams[1]) > Math.max(5, (teams[0] + teams[1]) * 0.3) ? ' — команды неравные, но счёт идёт на одного игрока, так что всё честно' : '');
+}
+function drawWishes() {
+  const box = $('wishes'); box.textContent = '';
+  $('wcnt').textContent = TREE.size;
+  if (TREE.size) $('treeCard').style.display = '';
+  [...TREE.values()].reverse().forEach((a) => {
+    const d = document.createElement('div'); d.className = 'wish';
+    const b = document.createElement('b'); b.textContent = a[2];
+    const s = document.createElement('span'); s.textContent = a[4] || '(без пожелания)';
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Убрать с ёлки';
+    x.onclick = () => { if (confirm('Убрать игрушку «' + a[2] + '» с ёлки?')) cmd('unorn', { id: a[0] }); };
+    d.append(b, s, x); box.append(d);
+  });
+}
+$('games').onclick = (e) => { const b = e.target.closest('button'); if (b && !b.disabled) cmd('game', { g: b.dataset.g }); };
+$('bTreeClear').onclick = () => { if (confirm('Снять все игрушки с ёлки?')) cmd('cleartree'); };
+function pts(v) { const a = v % 10, b = v % 100; return v + (a === 1 && b !== 11 ? ' балл' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? ' балла' : ' баллов'); }
+function tvPill() {
+  const el = $('tvState');
+  if (!tvCount) { el.className = 'pill bad'; el.textContent = 'Экран ТВ не открыт'; }
+  else if (st.settings.sound === 'tv' && !tvSnd) { el.className = 'pill warn'; el.textContent = '📺 Экран подключён · 🔇 щёлкните мышкой по экрану ТВ, чтобы был звук'; }
+  else { el.className = 'pill ok'; el.textContent = '📺 Экран ТВ подключён' + (st.settings.sound === 'tv' ? ' · 🔊 звук есть' : st.settings.sound === 'host' && SFX.ready() ? ' · 🔊 звук с ноутбука' : ''); }
+  const n = $('sndNote');
+  n.style.display = st.settings.sound === 'host' && !SFX.ready() ? 'block' : 'none';
+  n.textContent = 'Щёлкните мышкой где-нибудь на пульте — браузер включит звук.';
+}
+setInterval(tvPill, 1000);
+
+
+// ---------- логотип ----------
+function showLogo(url) {
+  $('logoPrev').style.display = url ? 'block' : 'none';
+  if (url) $('logoPrev').src = url;
+  $('bLogoDel').style.display = url ? 'inline-block' : 'none';
+  $('bLogo').textContent = url ? 'Заменить логотип…' : 'Загрузить логотип…';
+}
+function note(t) { const n = $('logoNote'); n.textContent = t; n.style.display = t ? 'block' : 'none'; }
+async function uploadLogo(file, silent) {
+  if (file.size > 1.4e6) { note('Файл больше 1,4 МБ. Уменьшите картинку и попробуйте снова.'); return; }
+  try {
+    const r = await fetch('/logo', { method: 'POST', headers: { 'content-type': file.type }, body: file });
+    if (!r.ok) throw new Error(r.status);
+    if (!silent) {
+      const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+      try { localStorage.setItem('kg_logo', url); } catch {}
+      showLogo(url);
+      note('Логотип на экране.');
+    }
+  } catch (e) { note('Не получилось загрузить логотип. Подойдут PNG, JPG, WEBP или SVG.'); }
+}
+$('bLogo').onclick = () => $('logoFile').click();
+$('logoFile').onchange = () => { const f = $('logoFile').files[0]; if (f) uploadLogo(f); $('logoFile').value = ''; };
+$('bLogoDel').onclick = async () => {
+  await fetch('/logo?clear=1', { method: 'POST' }).catch(() => {});
+  localStorage.removeItem('kg_logo'); showLogo(null); note('');
+};
+$('bSnd').onclick = (e) => {
+  e.stopPropagation();
+  if (st.settings.sound === 'host') SFX.test();
+  else if (st.settings.sound === 'tv') cmd('sfx');
+  else alert('Звук выключен. Выберите «На экране ТВ» или «На этом ноутбуке».');
+};
+function lead(rows) {
+  const box = $('lead'); box.textContent = '';
+  rows.forEach(([n, v, code], i) => {
+    const d = document.createElement('div'); d.className = 'lr';
+    const b = document.createElement('b'); b.textContent = i + 1;
+    const s1 = document.createElement('span'); s1.textContent = n;
+    const s2 = document.createElement('span'); s2.textContent = v;
+    d.append(b, s1);
+    if (code) { const c = document.createElement('span'); c.className = 'code'; c.textContent = 'код ' + code; c.title = 'Код приза'; d.append(c); }
+    d.append(s2); box.append(d);
+  });
+}
+let listSig = '';
+function drawList() {
+  const q = $('q').value.trim().toLowerCase();
+  const sig = q + '|' + roster.map((p) => p.idx + (p.on ? '+' : '-') + p.name).join(',');
+  if (sig === listSig) return;                // ничего не изменилось — не трогаем страницу
+  listSig = sig;
+  const box = $('list'); box.textContent = '';
+  roster.slice().reverse().filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, 400).forEach((p) => {
+    const d = document.createElement('div'); d.className = 'pl' + (p.on ? '' : ' off');
+    const dot = document.createElement('span'); dot.className = 'dot';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.name;
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Убрать из игры';
+    x.onclick = () => { if (confirm('Убрать «' + p.name + '» из игры?')) cmd('kick', { idx: p.idx }); };
+    d.append(dot, nm, x); box.append(d);
+  });
+}
+
+// ---------- экран для ТВ ----------
+// В Chrome одно нажатие делает так: это окно уходит во весь экран на второй монитор и показывает экран ТВ,
+// а пульт открывается в новом окне на экране ноутбука. Нужно разрешение Chrome «Управление окнами» (спросит один раз).
+let tvMode = false, tvExt = null;
+window.KG_TV_MODE = false;
+const COMPANION = (() => { try { return !!(window.opener && window.opener.KG_TV_MODE); } catch { return false; } })();
+function tip(t) { const el = $('tvTip'); el.style.display = t ? 'block' : 'none'; el.textContent = t || ''; }
+async function wmState() {
+  if (!('getScreenDetails' in window)) return 'unsupported';
+  for (const name of ['window-management', 'window-placement']) {
+    try { return (await navigator.permissions.query({ name })).state; } catch {}
+  }
+  return 'prompt';
+}
+function pickExt(sd) {
+  const others = sd.screens.filter((s) => s !== sd.currentScreen);
+  return others.find((s) => !s.isPrimary) || others[0] || null;
+}
+function delegateFs(win) {               // отдать окну право развернуться во весь экран (наше нажатие)
+  try { win.postMessage({ t: 'fs' }, { targetOrigin: location.origin, delegate: 'fullscreen' }); }
+  catch { try { win.postMessage({ t: 'fs' }, location.origin); } catch {} }
+}
+let tvWin = null;
+function openTvPopup(ext, note) {          // запасной путь: отдельное окно экрана
+  if (tvWin && !tvWin.closed) {            // окно уже открыто — разворачиваем его
+    delegateFs(tvWin); tvWin.focus();
+    tip(note || 'Разворачиваю окно экрана во весь экран…');
+    return;
+  }
+  const feat = ext ? `popup,left=${ext.availLeft},top=${ext.availTop},width=${ext.availWidth},height=${ext.availHeight}` : 'popup,width=1280,height=720';
+  tvWin = window.open('/tv', 'kg_tv', feat);
+  if (!tvWin) return tip('Браузер заблокировал окно. Разрешите всплывающие окна для этого сайта (значок справа в адресной строке) и нажмите кнопку ещё раз.');
+  tip(note || 'Окно экрана открыто. Нажмите «📺 Экран на телевизор» ещё раз — оно развернётся во весь экран.');
+}
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.t === 'tv-fs') tip(e.data.ok ? 'Экран ТВ развёрнут во весь экран.' : 'Не получилось развернуть. Нажмите на окне экрана «На весь экран».');
+  if (e.data.t === 'refs' && tvMode) tvFullscreen();      // окно-пульт просит снова развернуть экран
+});
+async function tvFullscreen() {
+  try {
+    if (!tvExt) tvExt = pickExt(await window.getScreenDetails());
+    await $('tvFrame').requestFullscreen(tvExt ? { screen: tvExt } : {});
+    return true;
+  } catch { return false; }
+}
+function enterTvMode() {
+  tvMode = true; window.KG_TV_MODE = true;
+  stopped = true; if (ws) ws.close();       // это окно больше не пульт, а экран
+  SFX.setEnabled(() => false);
+  document.title = 'Новогодний крик — экран ТВ';
+}
+function leaveTvMode() { location.reload(); }
+document.addEventListener('fullscreenchange', () => {
+  if (tvMode) $('tvBack').style.display = document.fullscreenElement ? 'none' : 'flex';
+});
+$('bTvFs').onclick = () => tvFullscreen();
+$('bTvBack').onclick = leaveTvMode;
+
+$('bTv').onclick = async () => {
+  // это окно — пульт, открытый рядом с экраном: просим окно экрана снова развернуться
+  if (COMPANION) {
+    try {
+      const o = window.opener;
+      try { o.postMessage({ t: 'refs' }, { targetOrigin: location.origin, delegate: 'fullscreen' }); }
+      catch { o.postMessage({ t: 'refs' }, location.origin); }
+      return tip('Экран ТВ снова разворачивается во весь экран.');
+    } catch { return tip('Окно экрана закрыто. Откройте пульт заново: ctogromche.onrender.com/pult'); }
+  }
+  if (tvWin && !tvWin.closed) return openTvPopup(null);
+  const state = await wmState();
+  if (state === 'unsupported') return openTvPopup(null, 'Этот браузер не умеет сам переносить окна — лучше Google Chrome. Перетащите окно экрана на телевизор и нажмите на нём «На весь экран».');
+  if (state === 'denied') return openTvPopup(null, 'Chrome запретил «Управление окнами». Разрешите его: значок слева от адреса → «Управление окнами» → Разрешить. Пока перетащите окно экрана на телевизор вручную.');
+  let sd;
+  try { sd = await window.getScreenDetails(); }       // первый раз Chrome спросит разрешение
+  catch { return openTvPopup(null, 'Chrome не дал доступ к экранам. Перетащите окно экрана на телевизор вручную.'); }
+  const ext = pickExt(sd), cur = sd.currentScreen;
+  if (!ext) return tip('Второй экран не найден. Подключите телевизор, нажмите Win + P → «Расширить» и нажмите кнопку ещё раз.');
+  tvExt = ext;
+  const fr = $('tvFrame');
+  fr.src = '/tv?embed=1';
+  fr.style.display = 'block';
+  try { await fr.requestFullscreen({ screen: ext }); }      // это окно — во весь экран на телевизоре
+  catch {
+    fr.style.display = 'none'; fr.src = 'about:blank';
+    if (state === 'prompt') return tip('Разрешение получено. Нажмите «📺 Экран на телевизор» ещё раз.');
+    return openTvPopup(ext, 'Окно экрана открыто на телевизоре. Нажмите «📺 Экран на телевизор» ещё раз — оно развернётся во весь экран.');
+  }
+  // пульт — в новом окне на экране ноутбука
+  const w = window.open('/pult', 'kg_pult', `popup,left=${cur.availLeft},top=${cur.availTop},width=${cur.availWidth},height=${cur.availHeight}`);
+  if (!w) {
+    await document.exitFullscreen().catch(() => {});
+    fr.style.display = 'none'; fr.src = 'about:blank';
+    return tip('Браузер заблокировал окно пульта. Разрешите всплывающие окна для этого сайта (значок справа в адресной строке) и нажмите кнопку ещё раз.');
+  }
+  enterTvMode();
+};
+if (COMPANION) $('bTv').textContent = '⛶ Развернуть экран ТВ';
+
+$('bMain').onclick = () => cmd('next');
+$('bQr').onclick = () => cmd('lobby');
+$('bView').onclick = () => cmd('view', { v: st.view === 'grid' ? 'eq' : 'grid' });
+$('bClear').onclick = () => { if (confirm('Удалить всех игроков? Им придётся заново сканировать QR-код.')) cmd('clear'); };
+$('q').oninput = drawList;
+for (const seg of document.querySelectorAll('.seg')) {
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !b.dataset.v) return;
+    const cfg = Object.assign({}, st.pending || st.settings, { [seg.dataset.k]: b.dataset.v });
+    cmd('settings', { s: cfg });
+  });
+}
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || tvMode) return;
+  e.preventDefault();
+  if (!$('bMain').disabled) cmd('next');
+});
+setInterval(() => {
+  if (st.phase === 'race' && st.game !== 'tree' && st.game !== 'react') {
+    const s = Math.max(0, Math.ceil((st.settings.limit * 1000 - (elBase + performance.now() - elAt)) / 1000));
+    $('timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  } else $('timer').textContent = '—';
+}, 200);
+connect();
+</script>
+</body>
+</html>

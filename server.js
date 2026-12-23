@@ -9,7 +9,6 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST_KEY = String(process.env.HOST_KEY || crypto.randomBytes(3).toString('hex'));
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const PUB = path.join(__dirname, 'public');
 
@@ -60,7 +59,6 @@ function handleLogo(req, res, u) {
     return res.end(S.logo.data);
   }
   if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
-  if (String(req.headers['x-key'] || '') !== HOST_KEY) { res.writeHead(403); return res.end(); }
   const chunks = []; let size = 0, tooBig = false;
   req.on('data', (c) => { size += c.length; if (size > 1.5e6) { tooBig = true; req.destroy(); } else chunks.push(c); });
   req.on('end', () => {
@@ -96,7 +94,7 @@ const S = {
   game: 'shout',
   round: 0,
   view: 'eq',                // eq — полосы, grid — сетка с именами
-  settings: { target: 8, limit: 60, winners: 3, sens: 'normal', mode: 'hall', sound: 'tv' },
+  settings: { target: 8, limit: 60, winners: 3, sens: 'normal', mode: 'hall', sound: 'host' },
   logo: null, logoVer: 0,
   hall: { mean: 0, thr: 0, peak: 0 },
   record: null,              // самый громкий крик вечера: { name, v, round }
@@ -137,12 +135,6 @@ function uniqueName(name, self) {
     if (!taken.has(n.toLowerCase())) return n;
   }
   return name;
-}
-function prizeCode() {
-  const used = new Set([...players.values()].map((q) => q.code));
-  let c;
-  do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (used.has(c));
-  return c;
 }
 function clean(s, max) {
   return String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, '')
@@ -286,7 +278,7 @@ function endRound() {
   S.results = {
     round: S.round, game: S.game,
     n: all.length,
-    top: list.slice(0, 10).map((p) => [p.idx, p.name, val(p), p.fin, p.code]),
+    top: list.slice(0, 10).map((p) => [p.idx, p.name, val(p), p.fin]),
   };
   if (winTeam >= 0) {
     const a = S.atWin || { team: S.team, pc: S.pc, thrown: S.thrown };   // счёт на момент победы
@@ -321,7 +313,6 @@ function resMsg(p, rank, n, winTeam) {
   const m = { t: 'res', game: S.game, rank, n, fin: p.fin, v: Math.round(p.score) };
   if (S.game === 'react') m.v = Math.round(reactTotal(p) / REACT_TRIES);
   if (winTeam >= 0) { m.win = winTeam; m.team = p.team; }
-  if (rank >= 1 && rank <= 3) m.code = p.code;       // код приза — только призёрам
   return m;
 }
 
@@ -510,7 +501,6 @@ wss.on('connection', (ws) => {
     if (!role) {
       if (m.t !== 'hello') return;
       if (m.role === 'screen' || m.role === 'host') {
-        if (String(m.key || '') !== HOST_KEY) { send(ws, { t: 'denied' }); return ws.close(4003, 'key'); }
         role = m.role;
         ws.isHost = true;
         ws.role = role;
@@ -524,7 +514,6 @@ wss.on('connection', (ws) => {
         return;
       }
       // игрок (боты для проверки нагрузки — тоже игроки, но только с ключом ведущего)
-      if (m.role === 'bot' && String(m.key || '') !== HOST_KEY) { send(ws, { t: 'denied' }); return ws.close(4003, 'key'); }
       role = 'player';
       let id = typeof m.id === 'string' && /^[\w-]{8,64}$/.test(m.id) ? m.id : crypto.randomBytes(12).toString('hex');
       if (banned.has(id)) { send(ws, { t: 'kicked' }); return ws.close(4001, 'kicked'); }
@@ -537,7 +526,7 @@ wss.on('connection', (ws) => {
       } else {
         const idx = nextIdx++;
         const c = teamCounts();
-        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, rt: [], code: prizeCode(),
+        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, rt: [],
           team: m.team === 0 || m.team === 1 ? m.team : (c[0] <= c[1] ? 0 : 1) };
         me.name = uniqueName(cleanName(m.name, idx), me);
         players.set(id, me);
@@ -655,9 +644,8 @@ server.listen(PORT, () => {
   console.log('==============================================');
   console.log(' «Новогодний крик» запущен, порт ' + PORT);
   console.log(' Телефоны:      /');
-  console.log(' Пульт:         /pult   (ключ: ' + HOST_KEY + ')');
+  console.log(' Пульт:         /pult');
   console.log(' Экран для ТВ:  /tv');
-  console.log(' Тест ботами:   /bots?key=' + HOST_KEY);
-  if (!process.env.HOST_KEY) console.log(' (ключ случайный — задайте HOST_KEY, чтобы он не менялся)');
+  console.log(' Тест ботами:   /bots');
   console.log('==============================================');
 });
