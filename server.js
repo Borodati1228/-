@@ -26,7 +26,7 @@ const ROUTES = {
   '/': 'player.html', '/tv': 'screen.html', '/pult': 'host.html', '/bots': 'bots.html',
   '/screen': 'screen.html', '/host': 'host.html',   // старые адреса
   '/player.html': 'player.html', '/screen.html': 'screen.html', '/host.html': 'host.html', '/bots.html': 'bots.html',
-  '/sfx.js': 'sfx.js', '/qrcode.js': 'qrcode.js', '/vendor/qrcode.js': 'qrcode.js',
+  '/qrcode.js': 'qrcode.js', '/vendor/qrcode.js': 'qrcode.js',
 };
 const FILES = {};            // имя -> полный путь к выбранной копии
 function pickFiles() {
@@ -52,6 +52,10 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/logo') return handleLogo(req, res, u);
   if (u.pathname === '/video' && req.method === 'POST') return uploadVideo(req, res);
   if (u.pathname.startsWith('/video/')) return serveVideo(req, res, u.pathname.slice(7));
+  if (u.pathname === '/teams') {               // экран входа на телефоне: сколько людей в командах
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end('{"c":[' + teamSizes().join(',') + ']}');
+  }
   if (u.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     return res.end('ok ' + onlineCount() + '/' + players.size);
@@ -182,7 +186,7 @@ const S = {
   game: 'shout',
   round: 0,
   view: 'eq',                // eq — полосы, grid — сетка с именами
-  settings: { target: 8, limit: 60, winners: 3, sens: 'normal', mode: 'hall', sound: 'host' },
+  settings: { target: 8, limit: 60, winners: 3, sens: 'normal', mode: 'hall' },
   logo: null, logoVer: 0,
   hall: { mean: 0, thr: 0, peak: 0 },
   record: null,              // самый громкий крик вечера: { name, v, round }
@@ -213,6 +217,32 @@ function teamCounts() {
   for (const p of players.values()) if (p.ws) c[p.team]++;
   return c;
 }
+// Размер команд для выбора: игроки в сети и те, чей телефон уснул меньше 15 минут назад
+// (иначе уснувшие телефоны то закрывали бы, то открывали команды).
+const AWAY_MS = 15 * 60 * 1000;
+function teamSizes(except) {
+  const c = [0, 0], now = Date.now();
+  for (const p of players.values()) if (p !== except && (p.ws || now - (p.offAt || 0) < AWAY_MS)) c[p.team]++;
+  return c;
+}
+// Команда закрыта, если в ней уже больше людей, чем в другой: тогда новые идут только в меньшую,
+// пока не станет поровну (разница — не больше одного человека).
+function teamOpen(t, self) { const c = teamSizes(self); return c[t] <= c[1 - t]; }
+function fitTeam(want, self) {
+  if ((want === 0 || want === 1) && teamOpen(want, self)) return want;
+  const c = teamSizes(self);
+  return c[0] <= c[1] ? 0 : 1;
+}
+// игрокам в лобби — сколько людей в командах (чтобы закрыть кнопку большей команды)
+let tcSent = '';
+function sendTeamSizes(force) {
+  const c = teamSizes(), j = '{"t":"tc","c":[' + c.join(',') + ']}';
+  if ((!force && j === tcSent) || S.phase === 'race' || S.phase === 'countdown') return;
+  tcSent = j;
+  toPlayers(j);
+}
+setInterval(() => sendTeamSizes(false), 1500);
+
 // «Анна», «Анна (2)», «Анна (3)» — чтобы на пьедестале не было одинаковых имён
 function uniqueName(name, self) {
   const taken = new Set();
@@ -468,9 +498,15 @@ function onPlayerMsg(p, m) {
   }
   if (m.t === 'team') {
     if (S.phase === 'race' || S.phase === 'countdown') return;
-    p.team = m.v === 1 ? 1 : 0;
+    const want = m.v === 1 ? 1 : 0;
+    if (want !== p.team && !teamOpen(want, p)) {
+      send(p.ws, { t: 'teamNo', team: p.team, c: teamSizes() });     // в той команде уже больше людей
+      return;
+    }
+    p.team = want;
     rosterDirty = true;
     send(p.ws, { t: 'welcome', id: p.id, idx: p.idx, name: p.name, team: p.team });
+    sendTeamSizes(false);
     return;
   }
   if (m.t === 'orn') {
@@ -523,17 +559,13 @@ function onStaffMsg(ws, m) {
         winners: n(s.winners, 1, 10, base.winners),
         sens: SENS.has(s.sens) ? s.sens : base.sens,
         mode: s.mode === 'normal' || s.mode === 'hall' ? s.mode : base.mode,
-        sound: ['tv', 'host', 'off'].includes(s.sound) ? s.sound : base.sound,
       };
-      // во время раунда настройки ждут следующего раунда (кроме звука)
-      if (S.phase === 'race' || S.phase === 'countdown') { S.pending = next; S.settings = { ...S.settings, sound: next.sound }; }
+      // во время раунда настройки ждут следующего раунда
+      if (S.phase === 'race' || S.phase === 'countdown') S.pending = next;
       else { S.settings = next; S.pending = null; }
       broadcastState();
       break;
     }
-    case 'sfx':                                   // «Проверить звук» на пульте — фанфары на экране ТВ
-      toStaff({ t: 'sfxtest' });
-      break;
     case 'kick': {
       const p = byIdx.get(+m.idx);
       if (p) { banned.add(p.id); removePlayer(p, 'kicked'); console.log('Удалён игрок:', p.name); }
@@ -636,19 +668,22 @@ wss.on('connection', (ws) => {
         if (me.ws && me.ws !== ws) { send(me.ws, { t: 'dup' }); me.ws.close(4002, 'dup'); }
         me.ws = ws;
         if (m.name) me.name = uniqueName(cleanName(m.name, me.idx), me);
-        if ((m.team === 0 || m.team === 1) && S.phase !== 'race' && S.phase !== 'countdown') me.team = m.team;
+        if ((m.team === 0 || m.team === 1) && m.team !== me.team && S.phase !== 'race' && S.phase !== 'countdown' && teamOpen(m.team, me)) me.team = m.team;
       } else {
         const idx = nextIdx++;
-        const c = teamCounts();
-        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, rt: [],
-          team: m.team === 0 || m.team === 1 ? m.team : (c[0] <= c[1] ? 0 : 1) };
+        let want = m.team === 0 || m.team === 1 ? m.team : -1, moved = false;
+        const team = fitTeam(want, null);
+        if (want >= 0 && team !== want) moved = true;
+        me = { id, idx, name: '', ws, score: 0, fin: 0, lv: 0, lvAt: 0, pk: 0, rt: [], team, moved };
         me.name = uniqueName(cleanName(m.name, idx), me);
         players.set(id, me);
         byIdx.set(idx, me);
       }
       rosterDirty = true;
-      send(ws, { t: 'welcome', id: me.id, idx: me.idx, name: me.name, team: me.team });
+      send(ws, { t: 'welcome', id: me.id, idx: me.idx, name: me.name, team: me.team, moved: me.moved || undefined });
+      me.moved = false;
       send(ws, stateMsg());
+      send(ws, { t: 'tc', c: teamSizes() });
       const o = S.tree.find((x) => x.idx === me.idx);
       if (o) send(ws, { t: 'ornOk', kind: o.kind, text: o.text });
       const mv = vidOf(me.idx);
@@ -665,7 +700,6 @@ wss.on('connection', (ws) => {
       return;
     }
     if (role === 'player') { if (players.get(me.id) === me) onPlayerMsg(me, m); }
-    else if (m.t === 'aud') { ws.audOk = !!m.ok; rosterDirty = true; }    // экран сообщает, включён ли у него звук
     else if (m.t === 'vnow' && role === 'screen') {                          // экран сообщает, какое видео сейчас идёт
       const v = videos.get(String(m.id || ''));
       toStaff({ t: 'vnow', id: v ? v.id : null, name: v ? (byIdx.get(v.idx) || {}).name || '' : '', i: m.i | 0, n: m.n | 0, muted: !!m.muted });
@@ -674,7 +708,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    if (role === 'player' && me && me.ws === ws) { me.ws = null; rosterDirty = true; }
+    if (role === 'player' && me && me.ws === ws) { me.ws = null; me.offAt = Date.now(); rosterDirty = true; }
     if (staff.delete(ws)) rosterDirty = true;
   });
   ws.on('error', () => {});
@@ -693,9 +727,9 @@ setInterval(() => {
 function rosterMsg() {
   const p = [];
   for (const q of players.values()) p.push(q.idx, q.name, q.ws ? 1 : 0, q.team);
-  let tv = 0, tvSnd = 0;
-  for (const ws of staff) if (ws.role === 'screen') { tv++; if (ws.audOk) tvSnd++; }
-  return { t: 'roster', p, online: onlineCount(), total: players.size, tv, tvSnd, teams: teamCounts() };
+  let tv = 0;
+  for (const ws of staff) if (ws.role === 'screen') tv++;
+  return { t: 'roster', p, online: onlineCount(), total: players.size, tv, teams: teamCounts(), sizes: teamSizes() };
 }
 setInterval(() => {
   if (rosterDirty) { rosterDirty = false; toStaff(rosterMsg()); }

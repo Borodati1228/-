@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- kg-version: 9 -->
+<!-- kg-version: 10 -->
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -63,6 +63,10 @@
   .teams button.on.t1 { background:var(--grn); box-shadow:0 0 0 3px var(--acc) inset; }
   .badge { display:inline-block; padding:5px 14px; border-radius:20px; font-weight:800; font-size:17px; }
   .badge.t0 { background:var(--red); } .badge.t1 { background:var(--grn); }
+  .teams button:disabled { opacity:.45; box-shadow:0 0 0 2px #24543d inset; }
+  .teams button small { display:block; font-size:13px; font-weight:600; opacity:.85; margin-top:2px; }
+  .tnote { font-size:14px; color:#ffd36b; margin:-4px 0 0; min-height:0; }
+  .link.off { color:var(--mut); text-decoration:none; cursor:default; }
   .link { color:var(--acc); text-decoration:underline; font-size:15px; cursor:pointer; }
   .next { font-size:15px; color:var(--mut); }
   .next b { display:block; font-size:24px; color:var(--fg); margin:2px 0; }
@@ -121,7 +125,8 @@
   <p class="mut">Введите имя — оно появится на большом экране</p>
   <input id="name" maxlength="20" placeholder="Ваше имя" autocomplete="nickname" enterkeyhint="go">
   <p class="mut" style="font-size:15px;margin-bottom:-6px">Ваша команда для командных игр:</p>
-  <div class="teams" id="teamPick"><button class="t0" data-t="0">🔴 Красные</button><button class="t1" data-t="1">🟢 Зелёные</button></div>
+  <div class="teams" id="teamPick"><button class="t0" data-t="0">🔴 Красные<small></small></button><button class="t1" data-t="1">🟢 Зелёные<small></small></button></div>
+  <p class="tnote" id="teamNote"></p>
   <button id="go">Играть</button>
   <p class="err" id="err"></p>
   <p class="mut" style="font-size:14px">Понадобится доступ к микрофону. Звук никуда не записывается — телефон передаёт только громкость.</p>
@@ -131,6 +136,7 @@
   <p class="mut">Вы в игре</p>
   <div class="name" id="wName"></div>
   <div><span class="badge t0" id="wTeam">Красные</span> <span class="link" id="wTeamChg">сменить команду</span></div>
+  <p class="tnote" id="wTeamNote"></p>
   <div class="card next" id="wNext"></div>
   <div class="card" id="wMic">
     <p style="margin-bottom:10px">Проверка микрофона — скажите что-нибудь:</p>
@@ -308,6 +314,42 @@ function plural(n, a, b, c) { const x = n % 10, y = n % 100; return x === 1 && y
 function isOn(v) { return $(v).classList.contains('on'); }
 
 // ---------- команды ----------
+// Команды поровну: в команду, где людей больше, новые гости не попадают, пока не станет поровну.
+let tc = null;                                // [красные, зелёные] — сколько людей в командах
+function teamOpenFor(t) {                     // можно ли выбрать команду t (себя не считаем)
+  if (!tc) return true;
+  const c = tc.slice(); if (joined && (myTeam === 0 || myTeam === 1)) c[myTeam] = Math.max(0, c[myTeam] - 1);
+  return c[t] <= c[1 - t];
+}
+function showTeamSizes() {
+  if (!tc) return;
+  for (const b of $('teamPick').children) {
+    const t = +b.dataset.t, open = teamOpenFor(t);
+    b.disabled = !open;
+    b.querySelector('small').textContent = tc[t] + ' ' + plural(tc[t], 'человек', 'человека', 'человек') + (open ? '' : ' · 🔒');
+  }
+  const big = tc[0] > tc[1] ? 0 : tc[1] > tc[0] ? 1 : -1;
+  if (!joined && big >= 0 && !teamOpenFor(big)) {
+    if (myTeam === big) { myTeam = 1 - big; localStorage.setItem('kg_team', String(myTeam)); showTeam(); }
+    $('teamNote').textContent = 'В команде ' + TEAM_OF[big] + ' больше людей — сейчас можно только за ' + TEAM_OF[1 - big] + ', пока команд не станет поровну.';
+  } else $('teamNote').textContent = '';
+  // «сменить команду» в лобби
+  if (joined && (myTeam === 0 || myTeam === 1)) {
+    const can = teamOpenFor(1 - myTeam);
+    $('wTeamChg').classList.toggle('off', !can);
+    $('wTeamChg').textContent = can ? 'сменить команду' : tc[0] === tc[1] ? 'команды поровну' : 'сменить нельзя: у ' + TEAM_OF[1 - myTeam] + ' больше людей';
+  }
+}
+let tcTimer = null;
+async function pollTeams() {                   // пока гость на экране входа
+  clearTimeout(tcTimer);
+  if (joined) return;
+  if (!document.hidden) {
+    try { const r = await fetch('/teams', { cache: 'no-store' }); const j = await r.json(); if (Array.isArray(j.c)) { tc = j.c; showTeamSizes(); } } catch {}
+  }
+  tcTimer = setTimeout(pollTeams, 3000);
+}
+pollTeams();
 function showTeam() {
   for (const b of $('teamPick').children) b.classList.toggle('on', +b.dataset.t === myTeam);
   const t = myTeam < 0 ? 0 : myTeam;
@@ -316,13 +358,14 @@ function showTeam() {
   }
 }
 $('teamPick').onclick = (e) => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
   myTeam = +b.dataset.t; localStorage.setItem('kg_team', String(myTeam)); showTeam();
 };
 $('wTeamChg').onclick = () => {
   if (st.phase === 'race' || st.phase === 'countdown') return;
-  myTeam = myTeam === 1 ? 0 : 1; localStorage.setItem('kg_team', String(myTeam)); showTeam();
-  wsSend({ t: 'team', v: myTeam });
+  if (!teamOpenFor(1 - myTeam)) { $('wTeamNote').textContent = 'Команды должны быть поровну, поэтому сменить сейчас нельзя.'; return; }
+  $('wTeamNote').textContent = '';
+  wsSend({ t: 'team', v: myTeam === 1 ? 0 : 1 });       // сервер проверит и пришлёт новую команду
 };
 showTeam();
 
@@ -767,6 +810,14 @@ function onMsg(m) {
       joined = true;
       $('wName').textContent = m.name;
       if (m.team === 0 || m.team === 1) { myTeam = m.team; localStorage.setItem('kg_team', String(myTeam)); showTeam(); }
+      $('wTeamNote').textContent = m.moved ? 'В другой команде уже было больше людей, поэтому вы за ' + TEAM_OF[myTeam] + '.' : '';
+      clearTimeout(tcTimer); showTeamSizes();
+      break;
+    case 'tc': tc = m.c; showTeamSizes(); break;
+    case 'teamNo':
+      if (m.c) tc = m.c;
+      $('wTeamNote').textContent = 'Команды должны быть поровну, поэтому сменить сейчас нельзя.';
+      showTeamSizes();
       break;
     case 'state': {
       const prev = st.phase;
@@ -785,7 +836,6 @@ function onMsg(m) {
           teamBars(st.game === 'snow' ? [50, 50] : [0, 0]);
           rk = { k: 0, state: 'idle', goT: 0 };
           if (m.game === 'react') reactShow('ready', 'Ждите<br>зелёного…', 'Нажмите на экран, как только он станет зелёным');
-          if (m.game === 'note') playNote();
         }
         $('shout').textContent = finished ? 'ФИНИШ!' : 'КРИЧИ!';
         $('place').innerHTML = '&nbsp;'; $('ntPlace').innerHTML = '&nbsp;';
@@ -881,7 +931,7 @@ function countdown(ms) {
   clearInterval(cdTimer);
   const g = GAME[st.game] || GAME.shout;
   $('cdHint').textContent = g.cd[0]; $('cdSub').textContent = g.cd[1];
-  if (st.game === 'note') { $('cdHint').textContent = 'Нота: ' + (NOTE_RU[st.note] || 'Ля'); playNote(); }
+  if (st.game === 'note') $('cdHint').textContent = 'Нота: ' + (NOTE_RU[st.note] || 'Ля');
   const end = performance.now() + (ms || 3000);
   const tickCd = () => {
     const left = Math.ceil((end - performance.now()) / 1000);

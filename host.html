@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- kg-version: 9 -->
+<!-- kg-version: 10 -->
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -30,7 +30,11 @@
   .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
   button.sec { font:inherit; font-weight:700; padding:13px 18px; border-radius:12px; border:0; cursor:pointer; background:#283166; color:var(--fg); }
   button.sec.tv { background:#1f4f86; } button.sec:disabled { opacity:.4; cursor:default; }
-  #tvTip { display:none; margin-top:12px; padding:12px 14px; border-radius:12px; background:#0f1530; color:var(--mut); font-size:14px; }
+  #tvTip { display:none; margin-top:12px; padding:12px 14px; border-radius:12px; background:#0f1530; color:var(--mut); font-size:15px; }
+  #tvTip.warn, #tvTip.bad { color:#ffe08a; background:#3a2c08; font-weight:600; } #tvTip.bad { color:#ffc2c2; background:#3d1218; }
+  #tvTip.ok { color:#9ff0c4; background:#0d2a1f; }
+  #tvDiag { display:none; margin-top:10px; font-size:14px; color:var(--mut); }
+  #tvDiag.ok { color:#7fe0aa; } #tvDiag.warn { color:#ffd36b; } #tvDiag.bad { color:#ff9a9a; font-weight:600; }
   h2 { margin:0 0 14px; font-size:17px; color:var(--mut); font-weight:600; }
   .set { display:grid; gap:16px; }
   .set .name { font-weight:600; margin-bottom:6px; } .set .name span { color:var(--mut); font-weight:400; font-size:14px; }
@@ -116,6 +120,7 @@
         <button class="sec" id="bQr">Показать QR-код</button>
         <button class="sec" id="bView">Вид гонки: полосы</button>
       </div>
+      <div id="tvDiag"></div>
       <div id="tvTip"></div>
       <div id="lead"></div>
       <div id="loud"></div>
@@ -139,10 +144,6 @@
             <button data-v="high">Высокая — зал тихий</button></div></div>
         <div id="setMode"><div class="name">Подсчёт <span>— «громче зала» не даёт очков за общий шум, честнее для большого зала</span></div>
           <div class="seg" data-k="mode"><button data-v="hall">Громче зала (честно)</button><button data-v="normal">Обычный</button></div></div>
-        <div><div class="name">Звук <span>— отсчёт, гонг, колокольчики, фанфары</span></div>
-          <div class="seg" data-k="sound"><button data-v="host">С этого ноутбука</button><button data-v="tv">Из окна ТВ на другом компьютере</button>
-            <button data-v="off">Выключен</button><button id="bSnd" style="border-style:dashed">▶ Проверить звук</button></div>
-          <div class="note" id="sndNote"></div></div>
         <div><div class="name">Логотип компании <span>— на стартовом экране и экране победителя</span></div>
           <div class="row" style="margin-top:6px;align-items:center">
             <img id="logoPrev" alt="">
@@ -192,16 +193,13 @@
   <button class="sec" id="bTvFs" style="flex:none">⛶ Снова во весь экран</button>
   <button class="sec" id="bTvBack" style="flex:none">↩ Вернуть пульт в это окно</button>
 </div>
-<script src="/sfx.js"></script>
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
-SFX.setEnabled(() => st.settings.sound === 'host');
-['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
 localStorage.removeItem('kg_key'); localStorage.removeItem('kg_prizes');      // остатки старых версий
 
 let ws = null, tries = 0, st = { phase: 'lobby', settings: {} }, roster = [], names = new Map();
-let elBase = 0, elAt = 0, tvCount = 0, tvSnd = 0;
+let elBase = 0, elAt = 0, tvCount = 0;
 const PH = { lobby: 'Лобби', countdown: 'Отсчёт', race: 'Гонка', results: 'Итоги' };
 
 
@@ -222,7 +220,6 @@ function cmd(c, extra) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(O
 setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"hb"}'); }, 45000);
 
 function on(m) {
-  SFX.handle(m);
   if (m.t === 'welcome') {
     // сервер мог перезапуститься и забыть логотип — загружаем его снова из памяти пульта
     const saved = localStorage.getItem('kg_logo');
@@ -282,12 +279,11 @@ function on(m) {
   if (m.t === 'roster') {
     roster = []; names.clear();
     for (let i = 0; i < m.p.length; i += 4) { roster.push({ idx: m.p[i], name: m.p[i + 1], on: m.p[i + 2], team: m.p[i + 3] }); names.set(m.p[i], m.p[i + 1]); }
-    teams = m.teams || [0, 0]; teamsLine();
+    teams = m.teams || [0, 0]; sizes = m.sizes || teams; teamsLine();
     $('online').textContent = m.online; $('cnt').textContent = m.total;
-    tvCount = m.tv || 0; tvSnd = m.tvSnd || 0;
+    tvCount = m.tv || 0;
     tvPill();
     $('bTv').textContent = COMPANION || tvCount ? '⛶ Развернуть экран ТВ' : '📺 Экран на телевизор';
-    if (tvCount) $('tvTip').style.display = 'none';
     drawList();
   }
   if (m.t === 'sc' && m.team) {
@@ -305,10 +301,10 @@ function on(m) {
   }
   if (m.t === 'rres') lead(m.top.slice(0, 5).map((r) => [r[1], (r[2] / 1000).toFixed(3).replace('.', ',') + ' с']).concat([['Попытка ' + m.k + ' из ' + m.n, 'фальстартов: ' + m.fs]]));
   if (m.t === 'tree') { TREE.clear(); for (const a of m.list) TREE.set(a[0], a); drawWishes(); }
-  if (m.t === 'orn') { TREE.set(m.o[0], m.o); drawWishes(); SFX.chime(); }
+  if (m.t === 'orn') { TREE.set(m.o[0], m.o); drawWishes(); }
   if (m.t === 'unorn') { TREE.delete(m.id); drawWishes(); }
   if (m.t === 'vids') { VIDS.clear(); for (const r of m.list) VIDS.set(r[0], r); drawVids(); }
-  if (m.t === 'vid') { const isNew = !VIDS.has(m.v[0]); VIDS.set(m.v[0], m.v); drawVids(); if (isNew) SFX.chime(); }
+  if (m.t === 'vid') { const isNew = !VIDS.has(m.v[0]); VIDS.set(m.v[0], m.v); drawVids(); }
   if (m.t === 'vdel') { VIDS.delete(m.id); if ($('vPrev').dataset.id === m.id) { $('vPrev').pause(); $('vPrev').style.display = 'none'; } drawVids(); }
   if (m.t === 'vnow') {
     $('vNow').textContent = m.id ? '▶ На экране: ' + m.name + (m.n > 1 ? ' (' + m.i + ' из ' + m.n + ')' : '') + (m.muted ? ' · 🔇 без звука — щёлкните мышкой по экрану ТВ' : '') : '';
@@ -357,12 +353,14 @@ function drawVids() {
 $('bVall').onclick = () => cmd('vall');
 $('bVskip').onclick = () => cmd('vskip');
 $('bVstop').onclick = () => cmd('vstop');
-let teams = [0, 0];
+let teams = [0, 0], sizes = [0, 0];
 function teamsLine() {
   const el = $('teamsLine');
   if (st.game !== 'storm' && st.game !== 'snow') { el.textContent = ''; return; }
-  el.innerHTML = 'Команды: <b class="r">Красные ' + teams[0] + '</b> · <b class="g">Зелёные ' + teams[1] + '</b>' +
-    (Math.abs(teams[0] - teams[1]) > Math.max(5, (teams[0] + teams[1]) * 0.3) ? ' — команды неравные, но счёт идёт на одного игрока, так что всё честно' : '');
+  const d = sizes[0] - sizes[1];
+  el.innerHTML = 'Команды: <b class="r">Красные ' + sizes[0] + '</b> · <b class="g">Зелёные ' + sizes[1] + '</b>' +
+    (d === 0 ? ' — поровну' : Math.abs(d) === 1 ? ' — следующий гость попадёт к ' + (d > 0 ? 'Зелёным' : 'Красным')
+      : ' — новые гости идут только к ' + (d > 0 ? 'Зелёным' : 'Красным') + ', пока не станет поровну');
 }
 function drawWishes() {
   const box = $('wishes'); box.textContent = '';
@@ -383,11 +381,7 @@ function pts(v) { const a = v % 10, b = v % 100; return v + (a === 1 && b !== 11
 function tvPill() {
   const el = $('tvState');
   if (!tvCount) { el.className = 'pill bad'; el.textContent = 'Экран ТВ не открыт'; }
-  else if (st.settings.sound === 'tv' && !tvSnd) { el.className = 'pill warn'; el.textContent = '📺 Экран подключён · 🔇 щёлкните мышкой по экрану ТВ, чтобы был звук'; }
-  else { el.className = 'pill ok'; el.textContent = '📺 Экран ТВ подключён' + (st.settings.sound === 'tv' ? ' · 🔊 звук есть' : st.settings.sound === 'host' && SFX.ready() ? ' · 🔊 звук с ноутбука' : ''); }
-  const n = $('sndNote');
-  n.style.display = st.settings.sound === 'host' && !SFX.ready() ? 'block' : 'none';
-  n.textContent = 'Щёлкните мышкой где-нибудь на пульте — браузер включит звук.';
+  else { el.className = 'pill ok'; el.textContent = '📺 Экран ТВ подключён'; }
 }
 setInterval(tvPill, 1000);
 
@@ -418,12 +412,6 @@ $('logoFile').onchange = () => { const f = $('logoFile').files[0]; if (f) upload
 $('bLogoDel').onclick = async () => {
   await fetch('/logo?clear=1', { method: 'POST' }).catch(() => {});
   localStorage.removeItem('kg_logo'); showLogo(null); note('');
-};
-$('bSnd').onclick = (e) => {
-  e.stopPropagation();
-  if (st.settings.sound === 'host') SFX.test();
-  else if (st.settings.sound === 'tv') cmd('sfx');
-  else alert('Звук выключен. Выберите «На экране ТВ» или «На этом ноутбуке».');
 };
 function lead(rows) {
   const box = $('lead'); box.textContent = '';
@@ -457,10 +445,15 @@ function drawList() {
 // ---------- экран для ТВ ----------
 // В Chrome одно нажатие делает так: это окно уходит во весь экран на второй монитор и показывает экран ТВ,
 // а пульт открывается в новом окне на экране ноутбука. Нужно разрешение Chrome «Управление окнами» (спросит один раз).
-let tvMode = false, tvExt = null;
+// Если так не вышло — открывается отдельное окно экрана (по возможности сразу на телевизоре)
+// с большой кнопкой «Во весь экран»: на неё нужно один раз нажать мышкой.
+let tvMode = false, tvExt = null, tvBusy = false;
 window.KG_TV_MODE = false;
 const COMPANION = (() => { try { return !!(window.opener && window.opener.KG_TV_MODE); } catch { return false; } })();
-function tip(t) { const el = $('tvTip'); el.style.display = t ? 'block' : 'none'; el.textContent = t || ''; }
+function tip(t, kind) {
+  const el = $('tvTip'); el.style.display = t ? 'block' : 'none'; el.textContent = t || '';
+  el.className = kind || '';
+}
 async function wmState() {
   if (!('getScreenDetails' in window)) return 'unsupported';
   for (const name of ['window-management', 'window-placement']) {
@@ -476,21 +469,53 @@ function delegateFs(win) {               // отдать окну право р�
   try { win.postMessage({ t: 'fs' }, { targetOrigin: location.origin, delegate: 'fullscreen' }); }
   catch { try { win.postMessage({ t: 'fs' }, location.origin); } catch {} }
 }
+const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+function timeout(p, ms) { return Promise.race([p, later(ms).then(() => { throw new Error('timeout'); })]); }
+
+// подсказка под кнопкой: что видит Chrome и что мешает
+async function tvDiag() {
+  const el = $('tvDiag');
+  if (COMPANION || tvMode) { el.style.display = 'none'; return; }
+  const state = await wmState();
+  let kind = 'ok', t;
+  if (state === 'unsupported') {
+    kind = 'warn';
+    t = 'Этот браузер не умеет сам выводить экран на телевизор — откройте пульт в Google Chrome. Сейчас кнопка откроет окно экрана здесь: перенесите его на телевизор и нажмите в нём жёлтую кнопку.';
+  } else if (screen.isExtended === false) {
+    kind = 'bad';
+    t = 'Chrome видит только 1 экран. Подключите телевизор и нажмите Win + P → «Расширить» (в режиме «Повторять» вывести отдельно нельзя).';
+  } else if (state === 'denied') {
+    kind = 'warn';
+    t = 'Chrome запретил «Управление окнами». Нажмите значок слева от адреса сайта → «Управление окнами» → «Разрешить» и обновите страницу (F5). Пока кнопка откроет окно экрана на ноутбуке — перенесите его на телевизор и нажмите в нём жёлтую кнопку.';
+  } else if (state === 'prompt') {
+    kind = 'warn';
+    t = 'При первом нажатии Chrome спросит про «Управление окнами» — нажмите «Разрешить».';
+  } else t = '✓ Chrome видит 2 экрана: экран игры уйдёт на телевизор одним нажатием.';
+  el.className = kind; el.textContent = t; el.style.display = 'block';
+}
+setInterval(tvDiag, 3000);
+try { screen.addEventListener('change', tvDiag); } catch {}
+addEventListener('focus', tvDiag);
+
 let tvWin = null;
-function openTvPopup(ext, note) {          // запасной путь: отдельное окно экрана
-  if (tvWin && !tvWin.closed) {            // окно уже открыто — разворачиваем его
+// запасной путь: отдельное окно экрана; если знаем телевизор — ставим окно прямо на него
+function openTvPopup(ext, note) {
+  if (tvWin && !tvWin.closed) {
     delegateFs(tvWin); tvWin.focus();
-    tip(note || 'Разворачиваю окно экрана во весь экран…');
-    return;
+    return tip(note || 'Окно экрана уже открыто. Нажмите в нём жёлтую кнопку «Во весь экран».', 'warn');
   }
-  const feat = ext ? `popup,left=${ext.availLeft},top=${ext.availTop},width=${ext.availWidth},height=${ext.availHeight}` : 'popup,width=1280,height=720';
-  tvWin = window.open('/tv', 'kg_tv', feat);
-  if (!tvWin) return tip('Браузер заблокировал окно. Разрешите всплывающие окна для этого сайта (значок справа в адресной строке) и нажмите кнопку ещё раз.');
-  tip(note || 'Окно экрана открыто. Нажмите «📺 Экран на телевизор» ещё раз — оно развернётся во весь экран.');
+  const feat = ext
+    ? `popup,left=${ext.availLeft},top=${ext.availTop},width=${ext.availWidth},height=${ext.availHeight}`
+    : `popup,left=${(screen.availLeft || 0) + 60},top=${(screen.availTop || 0) + 60},width=1280,height=720`;
+  tvWin = window.open('/tv' + (ext ? '?on=tv' : '?on=here'), 'kg_tv', feat);
+  if (!tvWin) return tip('Chrome заблокировал окно экрана. Нажмите значок справа в адресной строке → «Всегда разрешать всплывающие окна» → «Готово» и нажмите кнопку ещё раз.', 'bad');
+  tip(note || (ext
+    ? 'Окно экрана открыто на телевизоре. Наведите мышку на телевизор и нажмите там жёлтую кнопку «Во весь экран».'
+    : 'Окно экрана открыто. Перенесите его на телевизор (щёлкните по нему и нажмите Win + Shift + →) и нажмите в нём жёлтую кнопку «Во весь экран».'), 'warn');
 }
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
-  if (e.data.t === 'tv-fs') tip(e.data.ok ? 'Экран ТВ развёрнут во весь экран.' : 'Не получилось развернуть. Нажмите на окне экрана «На весь экран».');
+  if (e.data.t === 'tv-fs' && e.data.ok) tip('Экран ТВ развёрнут во весь экран.', 'ok');
   if (e.data.t === 'refs' && tvMode) tvFullscreen();      // окно-пульт просит снова развернуть экран
 });
 async function tvFullscreen() {
@@ -503,8 +528,8 @@ async function tvFullscreen() {
 function enterTvMode() {
   tvMode = true; window.KG_TV_MODE = true;
   stopped = true; if (ws) ws.close();       // это окно больше не пульт, а экран
-  SFX.setEnabled(() => false);
   document.title = 'Новогодний крик — экран ТВ';
+  $('tvDiag').style.display = 'none';
 }
 function leaveTvMode() { location.reload(); }
 document.addEventListener('fullscreenchange', () => {
@@ -512,7 +537,54 @@ document.addEventListener('fullscreenchange', () => {
 });
 $('bTvFs').onclick = () => tvFullscreen();
 $('bTvBack').onclick = leaveTvMode;
+// Окно действительно оказалось на телевизоре? (Chrome иногда разворачивает на том же экране)
+async function onScreen(sd, ext) {
+  for (let i = 0; i < 10; i++) {
+    if (sd.currentScreen === ext) return true;
+    const cx = window.screenX + window.outerWidth / 2, cy = window.screenY + window.outerHeight / 2;
+    if (cx >= ext.left && cx < ext.left + ext.width && cy >= ext.top && cy < ext.top + ext.height) return true;
+    await later(100);
+  }
+  return false;
+}
+function hideFrame() { const fr = $('tvFrame'); fr.style.display = 'none'; fr.src = 'about:blank'; }
 
+async function tvGo() {
+  const state = await wmState();
+  if (state === 'unsupported') return openTvPopup(null);
+  if (screen.isExtended === false) return tip('Chrome видит только 1 экран. Подключите телевизор, нажмите Win + P → «Расширить» и нажмите кнопку ещё раз.', 'bad');
+  if (state === 'denied') return openTvPopup(null);
+  const t0 = performance.now();
+  let sd;
+  try { sd = await timeout(window.getScreenDetails(), 20000); }      // первый раз Chrome спросит разрешение
+  catch (e) {
+    if (e.message === 'timeout') return tip('Chrome ждёт ответа: слева от адреса сайта есть вопрос «Управление окнами» — нажмите «Разрешить», затем кнопку ещё раз.', 'warn');
+    if (performance.now() - t0 < 1000) return openTvPopup(null);     // запрещено раньше — запасной путь
+    return tip('«Управление окнами» не разрешено. Нажмите кнопку ещё раз — откроется окно экрана, перенесите его на телевизор вручную. Или разрешите: значок слева от адреса сайта → «Управление окнами» → «Разрешить» → F5.', 'warn');
+  }
+  const waited = performance.now() - t0;                            // ждали ответа на вопрос Chrome — нажатие могло «остыть»
+  const ext = pickExt(sd), cur = sd.currentScreen;
+  if (!ext) return tip('Chrome видит только 1 экран. Подключите телевизор, нажмите Win + P → «Расширить» и нажмите кнопку ещё раз.', 'bad');
+  tvExt = ext;
+  const again = () => tip('Разрешение получено. Нажмите «📺 Экран на телевизор» ещё раз.', 'ok');
+  if (waited > 4500) return again();
+  const fr = $('tvFrame');
+  fr.src = '/tv?embed=1';
+  fr.style.display = 'block';
+  try { await fr.requestFullscreen({ screen: ext }); }            // это окно — во весь экран на телевизоре
+  catch { hideFrame(); return waited > 1000 ? again() : openTvPopup(ext); }
+  if (!(await onScreen(sd, ext))) {                                 // развернулось не там — запасной путь
+    await document.exitFullscreen().catch(() => {}); hideFrame();
+    return openTvPopup(ext);
+  }
+  // пульт — в новом окне на экране ноутбука
+  const w = window.open('/pult', 'kg_pult', `popup,left=${cur.availLeft},top=${cur.availTop},width=${cur.availWidth},height=${cur.availHeight}`);
+  if (!w) {
+    await document.exitFullscreen().catch(() => {}); hideFrame();
+    return tip('Chrome заблокировал окно пульта. Нажмите значок справа в адресной строке → «Всегда разрешать всплывающие окна» → «Готово» и нажмите кнопку ещё раз.', 'bad');
+  }
+  enterTvMode();
+}
 $('bTv').onclick = async () => {
   // это окно — пульт, открытый рядом с экраном: просим окно экрана снова развернуться
   if (COMPANION) {
@@ -520,37 +592,15 @@ $('bTv').onclick = async () => {
       const o = window.opener;
       try { o.postMessage({ t: 'refs' }, { targetOrigin: location.origin, delegate: 'fullscreen' }); }
       catch { o.postMessage({ t: 'refs' }, location.origin); }
-      return tip('Экран ТВ снова разворачивается во весь экран.');
-    } catch { return tip('Окно экрана закрыто. Откройте пульт заново: ctogromche.onrender.com/pult'); }
+      return tip('Экран ТВ снова разворачивается во весь экран.', 'ok');
+    } catch { return tip('Окно экрана закрыто. Откройте пульт заново: ctogromche.onrender.com/pult', 'bad'); }
   }
   if (tvWin && !tvWin.closed) return openTvPopup(null);
-  const state = await wmState();
-  if (state === 'unsupported') return openTvPopup(null, 'Этот браузер не умеет сам переносить окна — лучше Google Chrome. Перетащите окно экрана на телевизор и нажмите на нём «На весь экран».');
-  if (state === 'denied') return openTvPopup(null, 'Chrome запретил «Управление окнами». Разрешите его: значок слева от адреса → «Управление окнами» → Разрешить. Пока перетащите окно экрана на телевизор вручную.');
-  let sd;
-  try { sd = await window.getScreenDetails(); }       // первый раз Chrome спросит разрешение
-  catch { return openTvPopup(null, 'Chrome не дал доступ к экранам. Перетащите окно экрана на телевизор вручную.'); }
-  const ext = pickExt(sd), cur = sd.currentScreen;
-  if (!ext) return tip('Второй экран не найден. Подключите телевизор, нажмите Win + P → «Расширить» и нажмите кнопку ещё раз.');
-  tvExt = ext;
-  const fr = $('tvFrame');
-  fr.src = '/tv?embed=1';
-  fr.style.display = 'block';
-  try { await fr.requestFullscreen({ screen: ext }); }      // это окно — во весь экран на телевизоре
-  catch {
-    fr.style.display = 'none'; fr.src = 'about:blank';
-    if (state === 'prompt') return tip('Разрешение получено. Нажмите «📺 Экран на телевизор» ещё раз.');
-    return openTvPopup(ext, 'Окно экрана открыто на телевизоре. Нажмите «📺 Экран на телевизор» ещё раз — оно развернётся во весь экран.');
-  }
-  // пульт — в новом окне на экране ноутбука
-  const w = window.open('/pult', 'kg_pult', `popup,left=${cur.availLeft},top=${cur.availTop},width=${cur.availWidth},height=${cur.availHeight}`);
-  if (!w) {
-    await document.exitFullscreen().catch(() => {});
-    fr.style.display = 'none'; fr.src = 'about:blank';
-    return tip('Браузер заблокировал окно пульта. Разрешите всплывающие окна для этого сайта (значок справа в адресной строке) и нажмите кнопку ещё раз.');
-  }
-  enterTvMode();
+  if (tvBusy) return;
+  tvBusy = true;
+  try { await tvGo(); } finally { tvBusy = false; tvDiag(); }
 };
+tvDiag();
 if (COMPANION) $('bTv').textContent = '⛶ Развернуть экран ТВ';
 
 $('bMain').onclick = () => cmd('next');

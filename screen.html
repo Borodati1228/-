@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- kg-version: 9 -->
+<!-- kg-version: 10 -->
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -13,18 +13,27 @@
   #fs { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); font:700 22px system-ui,"Segoe UI",sans-serif;
     padding:16px 30px; border-radius:40px; border:0; background:#f4c542; color:#1a1300; cursor:pointer;
     box-shadow:0 8px 30px rgba(0,0,0,.5); display:none; }
-  #snd { position:fixed; left:50%; top:16px; transform:translateX(-50%); font:700 20px system-ui,"Segoe UI",sans-serif;
-    padding:12px 26px; border-radius:30px; border:0; background:#d62839; color:#fff; cursor:pointer;
-    box-shadow:0 8px 30px rgba(0,0,0,.5); display:none; }
+  /* большая кнопка в отдельном окне экрана: одно нажатие мышкой — и экран на весь телевизор */
+  #fsGo { position:fixed; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; gap:26px;
+    background:rgba(4,16,10,.82); font:600 24px system-ui,"Segoe UI",sans-serif; color:#fff6e0; text-align:center; padding:30px; }
+  #fsGo.on { display:flex; }
+  #fsGo button { font:800 46px system-ui,"Segoe UI",sans-serif; padding:30px 64px; border-radius:60px; border:0; cursor:pointer;
+    background:#f4c542; color:#1a1300; box-shadow:0 12px 50px rgba(0,0,0,.6), 0 0 0 8px rgba(244,197,66,.25); }
+  #fsGo ol { margin:0; padding-left:1.3em; text-align:left; max-width:900px; line-height:1.45; }
+  #fsGo kbd { display:inline-block; padding:2px 10px; border-radius:8px; background:#24543d; font:700 22px system-ui,sans-serif; }
+  #fsGo .keep { font-size:18px; color:#a9c7b5; text-decoration:underline; cursor:pointer; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <button id="fs">⛶ На весь экран</button>
-<button id="snd">🔇 Звук выключен — щёлкните здесь</button>
+<div id="fsGo">
+  <button id="fsBig">⛶ ВО ВЕСЬ ЭКРАН</button>
+  <div id="fsTxt"></div>
+  <span class="keep" id="fsKeep">оставить в окне</span>
+</div>
 
 <script src="/vendor/qrcode.js"></script>
-<script src="/sfx.js"></script>
 <script>
 'use strict';
 const W = 1920, H = 1080;
@@ -56,7 +65,6 @@ let order = [], ranked = [], lbOrder = [], lbAt = 0, lbFin = 0;
 let online = 0, total = 0, finCount = 0, elBase = 0, elAt = 0, cdEnd = 0, phaseAt = 0, resAt = 0;
 let results = null, joinUrl = '', qrImg = null, connected = false, firstRoster = true;
 let hall = 0, hallV = 0, hallPeak = 0, record = null, logoImg = null, logoVer = 0;
-SFX.setEnabled(() => st.settings.sound === 'tv');
 function loadLogo(v) {
   logoVer = v;
   if (!v) { logoImg = null; return; }
@@ -97,14 +105,12 @@ function updateLeaders(force) {
 function resetScores() { for (const p of P.values()) { p.v = 0; p.d = 0; p.fin = 0; p.ly = null; } finCount = 0; rank(); lbOrder = []; hall = hallV = hallPeak = 0; }
 
 function onMsg(m) {
-  SFX.handle(m);
   switch (m.t) {
     case 'welcome':
       joinUrl = m.joinUrl || (location.origin + '/');
       makeQr();
       record = m.record || null;
       loadLogo(m.logoVer || 0);
-      audSent = null;
       break;
     case 'state': {
       const prev = st.phase, prevRound = st.round;
@@ -151,7 +157,7 @@ function onMsg(m) {
       for (const a of m.list) addOrn(a, false);
       treeFeed = [...TREE_ITEMS.values()].filter((o) => o.text).slice(-6).reverse();
       break;
-    case 'orn': addOrn(m.o, true); SFX.chime(); break;
+    case 'orn': addOrn(m.o, true); break;
     case 'unorn': TREE_ITEMS.delete(m.id); treeFeed = treeFeed.filter((o) => o.id !== m.id); if (spot && spot.id === m.id) spot = null; break;
     case 'vids': VIDS.clear(); for (const r of m.list) setVid(r); break;
     case 'vid': setVid(m.v); break;
@@ -159,7 +165,6 @@ function onMsg(m) {
     case 'vplay': vpStart(m.ids, m.all); break;
     case 'vstop': vpStop(); break;
     case 'vskip': if (VP) vpNext(); break;
-    case 'sfxtest': if (st.settings.sound === 'tv') SFX.test(); break;
   }
 }
 
@@ -1260,6 +1265,19 @@ function toggleFs() {
   else document.documentElement.requestFullscreen().catch(() => {});
 }
 fsBtn.onclick = toggleFs;
+// Отдельное окно экрана: пока оно не во весь экран, по центру большая кнопка.
+// on=tv — пульт уже поставил окно на телевизор; иначе окно может быть на ноутбуке — подсказываем, как перенести.
+const ON = new URLSearchParams(location.search).get('on');
+let fsKeep = false;
+document.getElementById('fsTxt').innerHTML = ON === 'tv'
+  ? 'Это окно уже на телевизоре. Наведите сюда мышку и нажмите кнопку.<br><span style="color:#a9c7b5;font-size:20px">Или клавиша <kbd>F11</kbd></span>'
+  : '<ol><li>Если это окно на ноутбуке, перенесите его на телевизор: щёлкните по окну и нажмите <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>→</kbd> (или перетащите мышкой за верхнюю полосу).</li>' +
+    '<li>Нажмите жёлтую кнопку — экран развернётся на весь телевизор.</li></ol>';
+document.getElementById('fsBig').onclick = () => {
+  document.documentElement.requestFullscreen().catch(() => {});
+  if (VP && vEl.muted) { vEl.muted = false; vpReport(); }
+};
+document.getElementById('fsKeep').onclick = () => { fsKeep = true; showFs(); };
 cv.addEventListener('dblclick', () => { if (!EMBED) toggleFs(); });
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data || e.data.t !== 'fs') return;
@@ -1271,22 +1289,21 @@ addEventListener('message', (e) => {
 try { if (window.opener && !EMBED) window.opener.postMessage({ t: 'tv-ready' }, location.origin); } catch {}
 let idleT = 0;
 function isFull() { return !!document.fullscreenElement || (innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1); }
-function showFs() { fsBtn.style.display = isFull() || EMBED ? 'none' : 'block'; }
+function showFs() {
+  const big = !EMBED && !isFull() && !fsKeep && !!window.opener;     // большая кнопка — только в окне, открытом пультом
+  document.getElementById('fsGo').classList.toggle('on', big);
+  fsBtn.style.display = isFull() || EMBED || big ? 'none' : 'block';
+}
 addEventListener('resize', showFs);
-document.addEventListener('fullscreenchange', showFs);
+document.addEventListener('fullscreenchange', () => {
+  showFs();
+  try { if (window.opener && !EMBED) window.opener.postMessage({ t: 'tv-fs', ok: !!document.fullscreenElement }, location.origin); } catch {}
+});
 addEventListener('mousemove', () => {
   document.body.classList.remove('idle'); showFs(); clearTimeout(idleT);
-  idleT = setTimeout(() => { document.body.classList.add('idle'); fsBtn.style.display = 'none'; }, 4000);
+  idleT = setTimeout(() => { if (document.getElementById('fsGo').classList.contains('on')) return; document.body.classList.add('idle'); fsBtn.style.display = 'none'; }, 4000);
 });
 showFs();
-// звук включается первым щелчком или клавишей; сообщаем пульту, слышно ли экран
-let audSent = null;
-['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => SFX.unlock(), true));
-setInterval(() => {
-  const ok = SFX.ready();
-  if (ws && ws.readyState === 1 && ok !== audSent) { audSent = ok; ws.send(JSON.stringify({ t: 'aud', ok })); }
-  document.getElementById('snd').style.display = st.settings.sound === 'tv' && !ok && connected && !EMBED ? 'block' : 'none';
-}, 500);
 connect();
 </script>
 </body>
