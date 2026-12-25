@@ -2,6 +2,7 @@
 // «Новогодний крик» (игра «Кто громче?») — сервер игры.
 // Шесть игр вечера: крик, снежная буря, бой снежками, реакция, держи ноту, наряди ёлочку.
 // Телефоны открывают «/», экран для ТВ — «/tv», пульт ведущего — «/pult».
+// Все файлы можно класть в одну папку (корень репозитория); старая папка public тоже поддерживается.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +15,8 @@ const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const PUB = path.join(__dirname, 'public');
 
 // ---------- статические файлы ----------
+// Файлы игры могут лежать и в корне репозитория, и в папке public — сервер сам берёт самый новый.
+// В каждой странице есть отметка «kg-version: N»; при равных версиях выигрывает корень.
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -22,7 +25,25 @@ const TYPES = {
 const ROUTES = {
   '/': 'player.html', '/tv': 'screen.html', '/pult': 'host.html', '/bots': 'bots.html',
   '/screen': 'screen.html', '/host': 'host.html',   // старые адреса
+  '/player.html': 'player.html', '/screen.html': 'screen.html', '/host.html': 'host.html', '/bots.html': 'bots.html',
+  '/sfx.js': 'sfx.js', '/qrcode.js': 'qrcode.js', '/vendor/qrcode.js': 'qrcode.js',
 };
+const FILES = {};            // имя -> полный путь к выбранной копии
+function pickFiles() {
+  for (const name of new Set(Object.values(ROUTES))) {
+    let best = null, bestV = -1;
+    for (const full of [path.join(__dirname, name), path.join(PUB, name), path.join(PUB, 'vendor', name)]) {
+      let txt;
+      try { txt = fs.readFileSync(full, 'utf8'); } catch { continue; }
+      const m = /kg-version:\s*(\d+)/.exec(txt.slice(0, 2000));
+      const v = m ? +m[1] : 0;
+      if (v > bestV) { best = full; bestV = v; }
+    }
+    if (best) FILES[name] = best;
+    console.log(' ' + name.padEnd(12) + (best ? path.relative(__dirname, best) + '  (версия ' + bestV + ')' : 'НЕ НАЙДЕН'));
+  }
+}
+pickFiles();
 const cache = new Map();
 
 const server = http.createServer((req, res) => {
@@ -35,9 +56,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
     return res.end('ok ' + onlineCount() + '/' + players.size);
   }
-  const rel = ROUTES[u.pathname] || decodeURIComponent(u.pathname).replace(/^\/+/, '');
-  const full = path.join(PUB, path.normalize(rel));
-  if (!full.startsWith(PUB + path.sep)) { res.writeHead(403); return res.end(); }
+  const name = ROUTES[u.pathname];
+  const full = name && FILES[name];
+  if (!full) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Не найдено'); }
   const send = (data) => {
     res.writeHead(200, {
       'content-type': TYPES[path.extname(full)] || 'application/octet-stream',
